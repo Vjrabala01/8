@@ -60,9 +60,9 @@
                     _id: d.id,
                     ...data,
                     name: data.name || d.id,
-                    soldCount: Number(data.soldCount || 0),
-                    qty: Number(data.qty || 0),
-                    price: Number(data.price || 0)
+                    soldCount: Number(data.soldCount ?? 0),
+                    qty: Number(data.qty ?? 0),
+                    price: Number(data.price ?? 0)
                 });
             });
             renderProducts();
@@ -160,6 +160,7 @@
                 const safeName = p.name.replace(/'/g, "\\'");
                 const safeImg = (p.img || '').replace(/'/g, "\\'");
                 const imgDomId = `img-${p._id.replace(/[^a-zA-Z0-9]/g, '')}`;
+                const totalSoldLabel = `🔥 ${p.soldCount.toLocaleString()} sold`;
 
                 grid.innerHTML += `
                     <div class="product-card ${isOut ? 'out' : ''} ${isBestSeller ? 'best-card' : ''}" style="animation-delay: ${index * 0.04}s">
@@ -173,7 +174,7 @@
                             <div class="gender-pill">${p.gender || 'SIGNATURE'}</div>
                             <h3>${p.name}</h3>
                             <div class="sales-proof">
-                                <span class="sold-count">${p.soldCount > 0 ? `🔥 ${p.soldCount.toLocaleString()} sold` : '✨ New Arrival'}</span>
+                                <span class="sold-count">${totalSoldLabel}</span>
                                 <span class="dot-sep">•</span>
                                 <span class="stock-count ${p.qty <= 5 && p.qty > 0 ? 'low-stock' : ''}">
                                     ${p.qty > 0 ? `${p.qty} left` : 'Restocking soon'}
