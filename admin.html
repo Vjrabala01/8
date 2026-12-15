@@ -25,6 +25,9 @@
         const db = getFirestore(app);
         const auth = getAuth(app);
 
+        // Keep latest inventory snapshot in memory for direct sale validation & best-seller rendering
+        let latestInventory = [];
+
         // --- UPDATED: CLOUDINARY UPLOAD LOGIC (NO CROPPING) ---
         window.openCloudinaryWidget = (inputId) => {
             cloudinary.openUploadWidget({
@@ -44,14 +47,17 @@
 
         onAuthStateChanged(auth, (user) => {
             document.getElementById('login-overlay').style.display = user ? 'none' : 'flex';
-            if(user) loadDashboard();
+            if (user) loadDashboard();
         });
 
         window.handleLogin = async () => {
             const email = document.getElementById('admin-email').value;
             const pass = document.getElementById('admin-pass').value;
-            try { await signInWithEmailAndPassword(auth, email, pass); } 
-            catch (e) { alert("Mali ang credentials, Bro!"); }
+            try {
+                await signInWithEmailAndPassword(auth, email, pass);
+            } catch (e) {
+                alert("Mali ang credentials, Bro!");
+            }
         };
 
         window.handleLogout = () => signOut(auth);
@@ -62,9 +68,9 @@
             const price = document.getElementById('p-price').value;
             const qty = document.getElementById('p-qty').value;
             const img = document.getElementById('p-img').value;
-            const gender = document.getElementById('p-gender').value; 
+            const gender = document.getElementById('p-gender').value;
 
-            if(!name || !price || !qty || !img) return alert("Punan lahat, Bro!");
+            if (!name || !price || !qty || !img) return alert("Punan lahat, Bro!");
 
             try {
                 await setDoc(doc(db, "inventory", name), {
@@ -72,19 +78,102 @@
                     price: Number(price),
                     qty: Number(qty),
                     img: img,
-                    gender: gender, 
+                    gender: gender,
                     clicks: 0,
+                    soldCount: 0,
+                    directSoldCount: 0,
                     dateAdded: Date.now()
-                });
+                }, { merge: true });
                 alert("✅ Synced: Product is now live!");
                 document.getElementById('p-form').reset();
-            } catch (e) { alert("Error: " + e.message); }
+            } catch (e) {
+                alert("Error: " + e.message);
+            }
         };
 
         window.adjustStock = async (name, val) => {
-            try { await updateDoc(doc(db, "inventory", name), { qty: increment(val) }); } 
-            catch (e) { console.error(e); }
+            try {
+                await updateDoc(doc(db, "inventory", name), { qty: increment(val) });
+            } catch (e) {
+                console.error(e);
+            }
         };
+
+        // --- DIRECT / OFF-WEBSITE SALE LOGIC PER SCENT ---
+        window.recordDirectSale = async (docId, scentName) => {
+            const item = latestInventory.find(p => p._id === docId || p.name === scentName);
+            const currentQty = Number(item?.qty ?? 0);
+
+            const input = prompt(
+                `Log Direct Sale (sold outside website) for "${scentName}"\nAvailable stock: ${currentQty}\n\nHow many bottles sold directly?`,
+                "1"
+            );
+
+            if (input === null) return; // Cancelled
+            const soldQty = Number(input);
+
+            if (!Number.isInteger(soldQty) || soldQty <= 0) {
+                return alert("Maglagay ng valid whole number (1 or more), Bro!");
+            }
+
+            if (soldQty > currentQty) {
+                return alert(`Kulangan ang stock! Available lang ay ${currentQty}.`);
+            }
+
+            try {
+                await updateDoc(doc(db, "inventory", docId), {
+                    qty: increment(-soldQty),
+                    soldCount: increment(soldQty),
+                    directSoldCount: increment(soldQty),
+                    lastDirectSaleAt: Date.now()
+                });
+                alert(`✅ Recorded ${soldQty} direct sale(s) for ${scentName}! Stock and Best Sellers updated.`);
+            } catch (e) {
+                alert("Error recording direct sale: " + e.message);
+            }
+        };
+
+        function renderBestSellers(items) {
+            const container = document.getElementById('best-sellers-list');
+            const topStat = document.getElementById('top-seller-name');
+
+            const ranked = [...items]
+                .map(p => ({
+                    ...p,
+                    totalSold: Number(p.soldCount || 0),
+                    directSold: Number(p.directSoldCount || 0)
+                }))
+                .sort((a, b) => b.totalSold - a.totalSold || (b.clicks || 0) - (a.clicks || 0));
+
+            if (ranked.length === 0 || ranked[0].totalSold === 0) {
+                topStat.innerText = ranked.length > 0 ? `${ranked[0].name} (0 sold)` : "None yet";
+                container.innerHTML = `<div class="empty-note">No sales logged yet. Use <strong>+ Sale</strong> on any scent to track direct sales and build your best-seller ranking.</div>`;
+                return;
+            }
+
+            topStat.innerText = `${ranked[0].name} (${ranked[0].totalSold} sold)`;
+
+            container.innerHTML = ranked.map((p, idx) => {
+                const rankClass = idx === 0 ? "rank-1" : idx === 1 ? "rank-2" : idx === 2 ? "rank-3" : "rank-other";
+                const webSold = Math.max(0, p.totalSold - p.directSold);
+                return `
+                    <div class="bestseller-row">
+                        <div class="bestseller-left">
+                            <span class="rank-badge ${rankClass}">#${idx + 1}</span>
+                            <img src="${p.img}" class="table-img" alt="${p.name}">
+                            <div>
+                                <div class="scent-name">${p.name}</div>
+                                <small class="gender-tag">${p.gender || 'scent'} • Stock: ${p.qty ?? 0}</small>
+                            </div>
+                        </div>
+                        <div class="bestseller-right">
+                            <div class="sold-total">${p.totalSold} sold</div>
+                            <small class="sale-breakdown">Direct: ${p.directSold} • Web: ${webSold}</small>
+                        </div>
+                    </div>
+                `;
+            }).join("");
+        }
 
         // --- MARKETING / PROMO LOGIC ---
         window.savePromo = async () => {
@@ -92,19 +181,21 @@
             const end = document.getElementById('promo-end').value;
             const disc = document.getElementById('promo-perc').value;
             const local = document.getElementById('promo-local').checked;
-            
-            if(!img) return alert("Maglagay ka ng Banner Image Link!");
+
+            if (!img) return alert("Maglagay ka ng Banner Image Link!");
 
             try {
-                await setDoc(doc(db, "settings", "flash-sale"), { 
-                    promoImg: img, 
-                    endTime: end, 
-                    discount: disc, 
-                    active: true, 
-                    localQuick: local 
+                await setDoc(doc(db, "settings", "flash-sale"), {
+                    promoImg: img,
+                    endTime: end,
+                    discount: disc,
+                    active: true,
+                    localQuick: local
                 });
                 alert("🚀 LIVE: Marketing Campaign activated!");
-            } catch (e) { alert("Error: " + e.message); }
+            } catch (e) {
+                alert("Error: " + e.message);
+            }
         };
 
         // --- ORDERS LOGIC ---
@@ -113,8 +204,8 @@
             if (status === "Shipped") {
                 const track = prompt("J&T Tracking Number:");
                 const eta = prompt("ETA (e.g. April 10):");
-                if(track) updateData.tracking = track;
-                if(eta) updateData.estimatedArrival = eta;
+                if (track) updateData.tracking = track;
+                if (eta) updateData.estimatedArrival = eta;
             }
             await updateDoc(doc(db, "orders", id), updateData);
             alert("Status Updated!");
@@ -124,24 +215,52 @@
             onSnapshot(collection(db, "inventory"), (snap) => {
                 const list = document.getElementById('product-list');
                 list.innerHTML = "";
+                let totalClicks = 0;
+                latestInventory = [];
+
                 snap.forEach(d => {
                     const p = d.data();
-                    const low = p.qty <= 5 ? 'style="color:#e67e22; font-weight:bold;"' : '';
+                    const docId = d.id;
+                    const scentTitle = p.name || docId;
+                    latestInventory.push({ _id: docId, ...p, name: scentTitle });
+
+                    totalClicks += Number(p.clicks || 0);
+                    const low = Number(p.qty) <= 5 ? 'style="color:#e67e22; font-weight:bold;"' : '';
+                    const soldTotal = Number(p.soldCount || 0);
+                    const directTotal = Number(p.directSoldCount || 0);
+
                     list.innerHTML += `
                         <tr>
-                            <td><img src="${p.img}" class="table-img"></td>
-                            <td><div class="scent-name">${p.name}</div><small class="gender-tag">${p.gender}</small></td>
+                            <td><img src="${p.img}" class="table-img" alt="${scentTitle}"></td>
+                            <td>
+                                <div class="scent-name">${scentTitle}</div>
+                                <small class="gender-tag">${p.gender || ''}</small>
+                            </td>
                             <td ${low}>
                                 <div class="qty-control">
-                                    <button class="qty-btn" onclick="adjustStock('${p.name}', -1)">-</button>
+                                    <button class="qty-btn" onclick="adjustStock('${docId.replace(/'/g, "\\'")}', -1)">-</button>
                                     <span>${p.qty}</span>
-                                    <button class="qty-btn" onclick="adjustStock('${p.name}', 1)">+</button>
+                                    <button class="qty-btn" onclick="adjustStock('${docId.replace(/'/g, "\\'")}', 1)">+</button>
                                 </div>
                             </td>
+                            <td>
+                                <div class="sold-pill">${soldTotal} sold</div>
+                                <small class="sale-breakdown">Direct: ${directTotal}</small>
+                            </td>
                             <td>${p.clicks || 0}</td>
-                            <td><button class="del-btn" onclick="if(confirm('Delete?')) deleteDoc(doc(db, 'inventory', '${p.name}'))"><i class="fa-solid fa-trash"></i></button></td>
+                            <td class="action-cell">
+                                <button type="button" class="direct-sale-btn" onclick="recordDirectSale('${docId.replace(/'/g, "\\'")}', '${scentTitle.replace(/'/g, "\\'")}')">
+                                    <i class="fa-solid fa-tag"></i> + Sale
+                                </button>
+                                <button type="button" class="del-btn" onclick="if(confirm('Delete?')) deleteDoc(doc(db, 'inventory', '${docId.replace(/'/g, "\\'")}'))">
+                                    <i class="fa-solid fa-trash"></i>
+                                </button>
+                            </td>
                         </tr>`;
                 });
+
+                document.getElementById('stat-clicks').innerText = `${totalClicks.toLocaleString()} Clicks`;
+                renderBestSellers(latestInventory);
             });
 
             onSnapshot(collection(db, "orders"), (snap) => {
@@ -150,7 +269,7 @@
                 let rev = 0;
                 snap.forEach(d => {
                     const o = d.data();
-                    if(o.status === "Delivered") rev += Number(o.totalAmount);
+                    if (o.status === "Delivered") rev += Number(o.totalAmount);
                     oList.innerHTML += `
                         <tr>
                             <td>#${d.id.slice(-5).toUpperCase()}</td>
@@ -171,25 +290,25 @@
             });
         }
 
-        window.showTab = (tab) => {
+        window.showTab = (tab, btnEl) => {
             document.querySelectorAll('.tab-content').forEach(c => c.style.display = 'none');
             document.getElementById(tab).style.display = 'block';
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-            if(event && event.target && event.target.classList) event.target.classList.add('active');
+            if (btnEl && btnEl.classList) btnEl.classList.add('active');
         };
     </script>
 
     <style>
         :root { --amethyst: #9b59b2; --bg: #050505; --card: #111; }
-        * { box-sizing: border-box; }
+        *, *::before, *::after { box-sizing: border-box; }
         body { background: var(--bg); color: white; font-family: 'Inter', sans-serif; margin: 0; padding: 15px; }
         
         .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
         h2 { margin: 0; font-size: 1.2rem; letter-spacing: 2px; }
 
-        .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 20px; }
+        .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 20px; }
         .stat-box { background: var(--card); padding: 15px; border-radius: 12px; text-align: center; border: 1px solid #222; }
-        .stat-box h2 { color: var(--amethyst); font-size: 1.1rem; margin-top: 5px; }
+        .stat-box h2 { color: var(--amethyst); font-size: 1.05rem; margin-top: 5px; letter-spacing: 0.5px; }
 
         .tab-nav { display: flex; gap: 5px; margin-bottom: 15px; overflow-x: auto; padding-bottom: 5px; }
         .tab-btn { flex: 1; min-width: 100px; background: #222; border: none; color: white; padding: 10px; border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 0.75rem; }
@@ -208,11 +327,18 @@
         .btn-main:active { transform: scale(0.98); }
 
         .table-container { width: 100%; overflow-x: auto; }
-        table { width: 100%; border-collapse: collapse; min-width: 450px; font-size: 0.8rem; }
-        th, td { text-align: left; padding: 10px; border-bottom: 1px solid #222; }
+        table { width: 100%; border-collapse: collapse; min-width: 560px; font-size: 0.8rem; }
+        th, td { text-align: left; padding: 10px; border-bottom: 1px solid #222; vertical-align: middle; }
         .table-img { width: 35px; height: 35px; border-radius: 5px; object-fit: cover; }
         .qty-control { display: flex; align-items: center; gap: 8px; }
         .qty-btn { background: #333; border: none; color: white; width: 24px; height: 24px; border-radius: 4px; cursor: pointer; }
+
+        .sold-pill { display: inline-block; background: rgba(155, 89, 178, 0.2); color: #d29be6; border: 1px solid rgba(155, 89, 178, 0.45); padding: 2px 7px; border-radius: 999px; font-weight: bold; font-size: 0.72rem; }
+        .sale-breakdown { display: block; color: #999; font-size: 0.68rem; margin-top: 2px; }
+
+        .action-cell { display: flex; align-items: center; gap: 8px; }
+        .direct-sale-btn { background: #1d2b22; color: #2ecc71; border: 1px solid #2ecc71; padding: 6px 9px; border-radius: 6px; font-size: 0.72rem; font-weight: bold; cursor: pointer; white-space: nowrap; }
+        .direct-sale-btn:hover { background: #2ecc71; color: #050505; }
         
         .status-pill { padding: 4px 8px; border-radius: 12px; font-size: 0.65rem; font-weight: bold; text-transform: uppercase; }
         .status-pill.pending { background: #e67e22; }
@@ -221,12 +347,29 @@
         
         .del-btn { color: #e74c3c; font-size: 1rem; background: none; border: none; cursor: pointer; }
         .gender-tag { color: var(--amethyst); text-transform: uppercase; font-size: 0.6rem; font-weight: bold; }
+
+        /* Best Sellers Ranking Styling */
+        .bestseller-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px; border-radius: 8px; background: #161616; border: 1px solid #222; margin-bottom: 8px; }
+        .bestseller-row:last-child { margin-bottom: 0; }
+        .bestseller-left { display: flex; align-items: center; gap: 10px; }
+        .bestseller-right { text-align: right; }
+        .sold-total { font-weight: bold; color: #2ecc71; font-size: 0.85rem; }
+
+        .rank-badge { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; font-size: 0.72rem; font-weight: bold; flex-shrink: 0; }
+        .rank-1 { background: #f1c40f; color: #050505; }
+        .rank-2 { background: #bdc3c7; color: #050505; }
+        .rank-3 { background: #cd7f32; color: white; }
+        .rank-other { background: #2a2a2a; color: #bbb; }
+        .empty-note { color: #888; font-size: 0.8rem; padding: 6px 0; }
         
         #login-overlay { position: fixed; inset: 0; background: black; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 20px; }
         
+        @media (max-width: 720px) {
+            .stats-grid { grid-template-columns: 1fr; }
+        }
+
         @media (max-width: 600px) {
             body { padding: 10px; }
-            .stats-grid { grid-template-columns: 1fr; }
             h2 { font-size: 1rem; }
         }
     </style>
@@ -250,13 +393,14 @@
 
     <div class="stats-grid">
         <div class="stat-box"><small>Total Revenue</small><h2 id="total-rev">₱0</h2></div>
+        <div class="stat-box"><small>Best Seller</small><h2 id="top-seller-name">-</h2></div>
         <div class="stat-box"><small>Engagement</small><h2 id="stat-clicks">0 Clicks</h2></div>
     </div>
 
     <div class="tab-nav">
-        <button class="tab-btn active" onclick="showTab('inventory-tab')">INVENTORY</button>
-        <button class="tab-btn" onclick="showTab('orders-tab')">ORDERS</button>
-        <button class="tab-btn" onclick="showTab('promo-tab')">MARKETING</button>
+        <button class="tab-btn active" onclick="showTab('inventory-tab', this)">INVENTORY</button>
+        <button class="tab-btn" onclick="showTab('orders-tab', this)">ORDERS</button>
+        <button class="tab-btn" onclick="showTab('promo-tab', this)">MARKETING</button>
     </div>
 
     <div id="inventory-tab" class="tab-content">
@@ -283,10 +427,15 @@
         </div>
 
         <div class="card">
+            <h3>Best Sellers (Direct + Website Sales)</h3>
+            <div id="best-sellers-list"></div>
+        </div>
+
+        <div class="card">
             <div class="table-container">
                 <table>
                     <thead>
-                        <tr><th>Img</th><th>Scent</th><th>Qty</th><th>Hits</th><th></th></tr>
+                        <tr><th>Img</th><th>Scent</th><th>Qty</th><th>Sold</th><th>Hits</th><th>Action</th></tr>
                     </thead>
                     <tbody id="product-list"></tbody>
                 </table>
