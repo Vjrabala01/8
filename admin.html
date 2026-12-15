@@ -28,13 +28,20 @@
         // Keep latest inventory snapshot in memory for direct sale validation & best-seller rendering
         let latestInventory = [];
 
-        // --- UPDATED: CLOUDINARY UPLOAD LOGIC (NO CROPPING) ---
+        function escapeJsStr(val) {
+            return String(val ?? '')
+                .replace(/\\/g, "\\\\")
+                .replace(/'/g, "\\'")
+                .replace(/"/g, "&quot;");
+        }
+
+        // --- CLOUDINARY UPLOAD LOGIC (NO CROPPING) ---
         window.openCloudinaryWidget = (inputId) => {
             cloudinary.openUploadWidget({
                 cloudName: 'ddcjkf3ez',
                 uploadPreset: 'nyxen_upload',
                 sources: ['local', 'camera', 'url'],
-                cropping: false, // OFF na yung cropping bro
+                cropping: false,
                 multiple: false,
                 showSkipCropButton: false
             }, (error, result) => {
@@ -67,7 +74,7 @@
             const name = document.getElementById('p-name').value.trim();
             const price = document.getElementById('p-price').value;
             const qty = document.getElementById('p-qty').value;
-            const img = document.getElementById('p-img').value;
+            const img = document.getElementById('p-img').value.trim();
             const gender = document.getElementById('p-gender').value;
 
             if (!name || !price || !qty || !img) return alert("Punan lahat, Bro!");
@@ -77,8 +84,8 @@
                     name,
                     price: Number(price),
                     qty: Number(qty),
-                    img: img,
-                    gender: gender,
+                    img,
+                    gender,
                     clicks: 0,
                     soldCount: 0,
                     directSoldCount: 0,
@@ -91,11 +98,20 @@
             }
         };
 
-        window.adjustStock = async (name, val) => {
+        window.adjustStock = async (docId, val) => {
             try {
-                await updateDoc(doc(db, "inventory", name), { qty: increment(val) });
+                await updateDoc(doc(db, "inventory", docId), { qty: increment(val) });
             } catch (e) {
-                console.error(e);
+                alert("Error adjusting stock: " + e.message);
+            }
+        };
+
+        window.deleteProduct = async (docId) => {
+            if (!confirm("Delete this scent?")) return;
+            try {
+                await deleteDoc(doc(db, "inventory", docId));
+            } catch (e) {
+                alert("Error deleting scent: " + e.message);
             }
         };
 
@@ -109,7 +125,7 @@
                 "1"
             );
 
-            if (input === null) return; // Cancelled
+            if (input === null) return;
             const soldQty = Number(input);
 
             if (!Number.isInteger(soldQty) || soldQty <= 0) {
@@ -140,8 +156,8 @@
             const ranked = [...items]
                 .map(p => ({
                     ...p,
-                    totalSold: Number(p.soldCount || 0),
-                    directSold: Number(p.directSoldCount || 0)
+                    totalSold: Number(p.soldCount ?? 0),
+                    directSold: Number(p.directSoldCount ?? 0)
                 }))
                 .sort((a, b) => b.totalSold - a.totalSold || (b.clicks || 0) - (a.clicks || 0));
 
@@ -177,7 +193,7 @@
 
         // --- MARKETING / PROMO LOGIC ---
         window.savePromo = async () => {
-            const img = document.getElementById('promo-img').value;
+            const img = document.getElementById('promo-img').value.trim();
             const end = document.getElementById('promo-end').value;
             const disc = document.getElementById('promo-perc').value;
             const local = document.getElementById('promo-local').checked;
@@ -226,8 +242,10 @@
 
                     totalClicks += Number(p.clicks || 0);
                     const low = Number(p.qty) <= 5 ? 'style="color:#e67e22; font-weight:bold;"' : '';
-                    const soldTotal = Number(p.soldCount || 0);
-                    const directTotal = Number(p.directSoldCount || 0);
+                    const soldTotal = Number(p.soldCount ?? 0);
+                    const directTotal = Number(p.directSoldCount ?? 0);
+                    const safeDocId = escapeJsStr(docId);
+                    const safeTitle = escapeJsStr(scentTitle);
 
                     list.innerHTML += `
                         <tr>
@@ -238,9 +256,9 @@
                             </td>
                             <td ${low}>
                                 <div class="qty-control">
-                                    <button class="qty-btn" onclick="adjustStock('${docId.replace(/'/g, "\\'")}', -1)">-</button>
+                                    <button class="qty-btn" onclick="adjustStock('${safeDocId}', -1)">-</button>
                                     <span>${p.qty}</span>
-                                    <button class="qty-btn" onclick="adjustStock('${docId.replace(/'/g, "\\'")}', 1)">+</button>
+                                    <button class="qty-btn" onclick="adjustStock('${safeDocId}', 1)">+</button>
                                 </div>
                             </td>
                             <td>
@@ -249,10 +267,10 @@
                             </td>
                             <td>${p.clicks || 0}</td>
                             <td class="action-cell">
-                                <button type="button" class="direct-sale-btn" onclick="recordDirectSale('${docId.replace(/'/g, "\\'")}', '${scentTitle.replace(/'/g, "\\'")}')">
+                                <button type="button" class="direct-sale-btn" onclick="recordDirectSale('${safeDocId}', '${safeTitle}')">
                                     <i class="fa-solid fa-tag"></i> + Sale
                                 </button>
-                                <button type="button" class="del-btn" onclick="if(confirm('Delete?')) deleteDoc(doc(db, 'inventory', '${docId.replace(/'/g, "\\'")}'))">
+                                <button type="button" class="del-btn" onclick="deleteProduct('${safeDocId}')">
                                     <i class="fa-solid fa-trash"></i>
                                 </button>
                             </td>
