@@ -33,8 +33,8 @@
         let activePromo = null;
         let activeRequestScent = null;
 
-        // Minimum bottles sold before a scent qualifies for the Best Seller badge
-        const BEST_SELLER_MIN_SOLD = 5;
+        // Minimum bottles sold before a scent qualifies as a Best Seller
+        const BEST_SELLER_MIN_SOLD = 20;
 
         window.notify = (msg) => {
             const toast = document.getElementById('toast');
@@ -105,25 +105,39 @@
             }
         });
 
-        function getBestSellerIds(items) {
-            const eligible = [...items]
-                .filter(p => p.soldCount >= BEST_SELLER_MIN_SOLD)
-                .sort((a, b) => b.soldCount - a.soldCount);
-            return new Set(eligible.slice(0, 3).map(p => p._id));
+        // All scents with 20+ total sold (used for the Best Sellers tab)
+        function getAllBestSellerIds(items) {
+            return new Set(
+                [...items]
+                    .filter(p => Number(p.soldCount || 0) >= BEST_SELLER_MIN_SOLD)
+                    .sort((a, b) => Number(b.soldCount || 0) - Number(a.soldCount || 0))
+                    .map(p => p._id)
+            );
+        }
+
+        // Top 3 scents with 20+ total sold (featured on All Scents while keeping the rest as is)
+        function getFeaturedTopThreeBestSellerIds(items) {
+            const topThree = [...items]
+                .filter(p => Number(p.soldCount || 0) >= BEST_SELLER_MIN_SOLD)
+                .sort((a, b) => Number(b.soldCount || 0) - Number(a.soldCount || 0))
+                .slice(0, 3);
+            return new Set(topThree.map(p => p._id));
         }
 
         window.renderProducts = () => {
             const grid = document.getElementById('product-grid');
             const searchQuery = (document.getElementById('search-input')?.value || '').trim().toLowerCase();
             const sortBy = document.getElementById('sort-select')?.value || 'featured';
-            const bestSellerIds = getBestSellerIds(rawInventory);
+
+            const allBestSellerIds = getAllBestSellerIds(rawInventory);
+            const featuredTopThreeIds = getFeaturedTopThreeBestSellerIds(rawInventory);
 
             let filtered = rawInventory.filter(p => {
                 const matchesSearch = !searchQuery || p.name.toLowerCase().includes(searchQuery);
                 if (!matchesSearch) return false;
 
                 if (currentFilter === 'all') return true;
-                if (currentFilter === 'bestseller') return bestSellerIds.has(p._id);
+                if (currentFilter === 'bestseller') return allBestSellerIds.has(p._id);
                 return p.gender && p.gender.toLowerCase() === currentFilter.toLowerCase();
             });
 
@@ -133,6 +147,14 @@
                 const bInStock = b.qty > 0 ? 1 : 0;
                 if (bInStock !== aInStock) return bInStock - aInStock;
 
+                if (currentFilter === 'all' && sortBy === 'featured') {
+                    const aTop3 = featuredTopThreeIds.has(a._id) ? 1 : 0;
+                    const bTop3 = featuredTopThreeIds.has(b._id) ? 1 : 0;
+                    if (bTop3 !== aTop3) return bTop3 - aTop3;
+                    if (aTop3 && bTop3) return b.soldCount - a.soldCount;
+                    return 0;
+                }
+
                 if (sortBy === 'bestselling') {
                     return b.soldCount - a.soldCount;
                 } else if (sortBy === 'price-low') {
@@ -140,9 +162,6 @@
                 } else if (sortBy === 'price-high') {
                     return b.price - a.price;
                 } else {
-                    const aBest = bestSellerIds.has(a._id) ? 1 : 0;
-                    const bBest = bestSellerIds.has(b._id) ? 1 : 0;
-                    if (bBest !== aBest) return bBest - aBest;
                     return b.soldCount - a.soldCount;
                 }
             });
@@ -155,7 +174,9 @@
 
             filtered.forEach((p, index) => {
                 const isOut = p.qty <= 0;
-                const isBestSeller = bestSellerIds.has(p._id);
+                const isBestSeller = currentFilter === 'bestseller'
+                    ? allBestSellerIds.has(p._id)
+                    : featuredTopThreeIds.has(p._id);
                 const safeDocId = p._id.replace(/'/g, "\\'");
                 const safeName = p.name.replace(/'/g, "\\'");
                 const safeImg = (p.img || '').replace(/'/g, "\\'");
@@ -487,7 +508,7 @@
         .cart-btn { position: fixed; bottom: 20px; right: 20px; background: var(--amethyst); padding: 14px 20px; border-radius: 50px; border: none; color: #fff; font-weight: bold; z-index: 1000; cursor: pointer; box-shadow: 0 8px 25px rgba(155, 89, 182, 0.45); font-size: 0.8rem; transition: transform 0.3s; }
         
         .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.9); backdrop-filter: blur(8px); display: none; align-items: center; justify-content: center; z-index: 2000; padding: 12px; }
-        .modal { background: #111; padding: 24px 20px; border-radius: 15px; border: 1px solid rgba(155, 89, 182, 0.35); width: 100%; max-width: 400px; text-align: center; max-height: 90vh; overflow-y: auto; }
+        .modal { background: #111; padding: 24px 20px; border-radius: 15px; border: 1px solid rgba(155, 89, 178, 0.35); width: 100%; max-width: 400px; text-align: center; max-height: 90vh; overflow-y: auto; }
         
         .checkout-btn { background: var(--amethyst); color: #fff; border: none; padding: 15px; width: 100%; border-radius: 10px; font-weight: bold; cursor: pointer; letter-spacing: 1px; margin-top: 10px; font-size: 0.9rem; }
         
