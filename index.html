@@ -24,7 +24,7 @@
             appId: "1:180327659657:web:24d94b9d94bc349f232e58"
         };
 
-        // Optional: set a direct APK / Play Store / app download URL here, or keep "" for PWA install
+        // Ilagay dito ang link ng app mo (hal. APK link o Play Store link)
         const APP_DOWNLOAD_URL = "";
 
         const app = initializeApp(firebaseConfig);
@@ -46,32 +46,14 @@
         const BEST_SELLER_MIN_SOLD = 20;
         const BEST_SELLER_LIMIT_PER_GENDER = 5;
 
-        function isStandaloneApp() {
-            return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-        }
-
-        function isIosSafari() {
-            const ua = window.navigator.userAgent.toLowerCase();
-            const isIos = /iphone|ipad|ipod/.test(ua);
-            const isWebkit = /webkit/.test(ua);
-            const isOtherBrowser = /crios|fxios|opios|edgios/.test(ua);
-            return isIos && isWebkit && !isOtherBrowser;
-        }
-
         function showAppBanner() {
             const banner = document.getElementById('app-download-banner');
             const subText = document.getElementById('app-banner-sub');
-            if (!banner || isStandaloneApp()) return;
+            if (!banner) return;
 
-            if (APP_DOWNLOAD_URL) {
-                subText.innerText = "Faster shopping & instant order access on your phone";
-            } else if (deferredInstallPrompt) {
-                subText.innerText = "Install the NYXEN app to your home screen";
-            } else if (isIosSafari()) {
-                subText.innerText = "Tap Share then Add to Home Screen on iPhone";
-            } else {
-                subText.innerText = "Save NYXEN to your device for quick access";
-            }
+            subText.innerText = APP_DOWNLOAD_URL
+                ? "Tap Download App to get the NYXEN app"
+                : "Tap Download App to install NYXEN on your phone";
             banner.style.display = 'flex';
         }
 
@@ -81,40 +63,18 @@
             showAppBanner();
         });
 
-        window.addEventListener('appinstalled', () => {
-            deferredInstallPrompt = null;
-            const banner = document.getElementById('app-download-banner');
-            if (banner) banner.style.display = 'none';
-            window.notify("NYXEN app installed.");
-        });
-
-        window.triggerAppDownload = async () => {
+        window.downloadOrInstallApp = async () => {
             if (APP_DOWNLOAD_URL) {
-                window.open(APP_DOWNLOAD_URL, '_blank', 'noopener,noreferrer');
+                window.location.href = APP_DOWNLOAD_URL;
                 return;
             }
-
             if (deferredInstallPrompt) {
                 deferredInstallPrompt.prompt();
-                const choice = await deferredInstallPrompt.userChoice;
-                if (choice && choice.outcome === 'accepted') {
-                    window.notify("Installing NYXEN app...");
-                }
+                await deferredInstallPrompt.userChoice;
                 deferredInstallPrompt = null;
                 return;
             }
-
-            if (isIosSafari()) {
-                document.getElementById('ios-install-overlay').style.display = 'flex';
-                return;
-            }
-
-            document.getElementById('ios-install-overlay').style.display = 'flex';
-        };
-
-        window.dismissAppBanner = () => {
-            const banner = document.getElementById('app-download-banner');
-            if (banner) banner.style.display = 'none';
+            document.getElementById('install-help-overlay').style.display = 'flex';
         };
 
         function persistBag() {
@@ -841,15 +801,12 @@
         
         .promo-strip { display: none; background: linear-gradient(90deg, #6c3483, #9b59b2, #6c3483); color: #fff; text-align: center; font-size: 0.65rem; font-weight: 700; letter-spacing: 1.5px; padding: 8px 12px; text-transform: uppercase; }
 
-        .app-banner { display: none; align-items: center; justify-content: space-between; gap: 10px; background: #140d1b; border-bottom: 1px solid rgba(155, 89, 178, 0.4); padding: 9px 14px; font-size: 0.7rem; }
+        .app-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #140d1b; border-bottom: 1px solid rgba(155, 89, 178, 0.4); padding: 9px 14px; font-size: 0.7rem; }
         .app-banner-copy { display: flex; flex-direction: column; gap: 2px; text-align: left; }
         .app-banner-title { font-weight: 800; color: #fff; letter-spacing: 0.6px; font-size: 0.7rem; }
         .app-banner-sub { color: #c7b2d4; font-size: 0.6rem; }
-        .app-banner-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-        .app-install-btn { background: var(--amethyst); color: #fff; border: none; border-radius: 7px; padding: 7px 11px; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.8px; cursor: pointer; }
+        .app-install-btn { background: var(--amethyst); color: #fff; border: none; border-radius: 7px; padding: 8px 12px; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.8px; cursor: pointer; flex-shrink: 0; }
         .app-install-btn:hover { background: #ad6bc6; }
-        .app-dismiss-btn { background: transparent; color: #888; border: 1px solid #2a2a2a; border-radius: 7px; padding: 6px 8px; font-size: 0.6rem; cursor: pointer; }
-        .app-dismiss-btn:hover { color: #fff; }
 
         header { text-align: center; padding: 30px 18px 14px; background: radial-gradient(circle at top, #191020 0%, #050505 75%); }
         .logo { font-size: 2.4rem; font-weight: 200; letter-spacing: 8px; margin-bottom: 4px; text-shadow: 0 0 24px rgba(155, 89, 182, 0.45); }
@@ -881,327 +838,4 @@
         .bestseller-section-header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; margin-bottom: 12px; border-radius: 8px; background: #101010; border: 1px solid rgba(241, 196, 15, 0.28); font-size: 0.72rem; font-weight: 800; letter-spacing: 1.5px; color: var(--gold); }
         .bestseller-section-header small { color: #999; font-weight: 600; letter-spacing: 0.5px; }
         .bestseller-subgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 16px; }
-        .empty-gender-note { grid-column: 1 / -1; color: #666; font-size: 0.75rem; text-align: center; padding: 14px; border: 1px dashed #222; border-radius: 8px; margin: 0; }
-        
-        @keyframes fadeUp {
-            from { opacity: 0; transform: translateY(10px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-
-        .product-card { background: var(--card); border: 1px solid #222; position: relative; border-radius: 10px; overflow: hidden; transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease; animation: fadeUp 0.35s ease both; display: flex; flex-direction: column; }
-        .product-card:hover { transform: translateY(-3px); border-color: rgba(155, 89, 178, 0.5); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55); }
-        .product-card.best-card { border-color: rgba(241, 196, 15, 0.45); box-shadow: 0 6px 20px rgba(241, 196, 15, 0.08); }
-        
-        .bestseller-badge {
-            position: absolute;
-            top: 10px;
-            left: 10px;
-            background: linear-gradient(135deg, #f1c40f, #d4ac0d);
-            color: #050505;
-            font-size: 0.56rem;
-            font-weight: 900;
-            letter-spacing: 0.8px;
-            padding: 4px 8px;
-            border-radius: 4px;
-            z-index: 6;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
-            display: flex;
-            align-items: center;
-            gap: 3px;
-        }
-        .star-icon { font-size: 0.65rem; }
-
-        .product-card.out { border-color: #1c1c1c; }
-        .product-card.out .portrait-box::after {
-            content: "OUT OF STOCK";
-            position: absolute;
-            inset: 0;
-            background: rgba(0, 0, 0, 0.65);
-            color: #e0e0e0;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: 800;
-            font-size: 0.9rem;
-            letter-spacing: 2px;
-            z-index: 10;
-        }
-        .product-card.out img { filter: grayscale(0.85) brightness(0.55); }
-
-        .portrait-box { aspect-ratio: 2/3; overflow: hidden; background: #000; position: relative; }
-        .portrait-box img { width: 100%; height: 100%; object-fit: cover; filter: brightness(0.86); transition: transform 0.4s ease; }
-        .product-card:hover .portrait-box img { transform: scale(1.04); }
-        
-        .price-label { position: absolute; top: 10px; right: 0; background: var(--amethyst); padding: 4px 12px; font-weight: bold; z-index: 6; font-size: 0.8rem; clip-path: polygon(15% 0, 100% 0, 100% 100%, 0% 100%); box-shadow: 0 4px 10px rgba(0,0,0,0.4); }
-        
-        .info { padding: 12px 12px 14px; text-align: center; display: flex; flex-direction: column; flex: 1; justify-content: space-between; gap: 8px; }
-        .gender-pill { font-size: 0.52rem; color: var(--amethyst); letter-spacing: 1.1px; text-transform: uppercase; font-weight: 700; margin-bottom: 3px; }
-        .info h3 { font-size: 0.78rem; letter-spacing: 0.8px; margin: 0 0 5px; text-transform: uppercase; line-height: 1.3; }
-        .scent-notes { font-size: 0.62rem; color: #aaa; line-height: 1.35; margin-bottom: 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-
-        .meta-row { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; margin-bottom: 2px; }
-        .rating-pill { font-size: 0.6rem; color: var(--gold); font-weight: 700; }
-        .rating-empty { font-size: 0.58rem; color: #666; }
-        .feedback-link-btn { background: #191919; border: 1px solid #2d2d2d; color: #d7bde2; border-radius: 5px; padding: 3px 7px; font-size: 0.54rem; font-weight: 700; letter-spacing: 0.6px; cursor: pointer; transition: 0.2s; }
-        .feedback-link-btn:hover { border-color: var(--amethyst); color: #fff; background: rgba(155, 89, 178, 0.18); }
-        
-        .sales-proof { display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 0.64rem; margin-bottom: 8px; flex-wrap: wrap; }
-        .sold-count { color: #f5cba7; font-weight: 700; }
-        .dot-sep { color: #444; }
-        .stock-count { color: #888; }
-        .stock-count.low-stock { color: var(--orange); font-weight: 700; }
-
-        .add-btn { background: #fff; color: #000; border: none; padding: 10px; width: 100%; font-weight: 800; cursor: pointer; margin-top: auto; font-size: 0.65rem; letter-spacing: 1px; border-radius: 6px; transition: background 0.2s, color 0.2s, transform 0.15s; }
-        .add-btn:hover:not(:disabled) { background: var(--amethyst); color: #fff; }
-        .add-btn:active:not(:disabled) { transform: scale(0.97); }
-        .add-btn:disabled { background: #262626; color: #666; cursor: not-allowed; }
-
-        .request-btn {
-            background: rgba(155, 89, 178, 0.14);
-            color: #d7bde2;
-            border: 1px solid var(--amethyst);
-            padding: 10px;
-            width: 100%;
-            font-weight: 800;
-            cursor: pointer;
-            margin-top: auto;
-            font-size: 0.65rem;
-            letter-spacing: 1px;
-            border-radius: 6px;
-            transition: background 0.2s, color 0.2s, transform 0.15s;
-        }
-        .request-btn:hover { background: var(--amethyst); color: #fff; }
-        .request-btn:active { transform: scale(0.97); }
-        
-        .cart-btn { position: fixed; bottom: 20px; right: 20px; background: var(--amethyst); padding: 14px 20px; border-radius: 50px; border: none; color: #fff; font-weight: bold; z-index: 1000; cursor: pointer; box-shadow: 0 8px 25px rgba(155, 89, 178, 0.45); font-size: 0.8rem; transition: transform 0.3s; }
-        
-        .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.9); backdrop-filter: blur(8px); display: none; align-items: center; justify-content: center; z-index: 2000; padding: 12px; }
-        .modal { background: #111; padding: 24px 20px; border-radius: 15px; border: 1px solid rgba(155, 89, 178, 0.35); width: 100%; max-width: 420px; text-align: center; max-height: 90vh; overflow-y: auto; }
-        
-        .checkout-btn { background: var(--amethyst); color: #fff; border: none; padding: 14px; width: 100%; border-radius: 10px; font-weight: bold; cursor: pointer; letter-spacing: 1px; margin-top: 8px; font-size: 0.85rem; }
-        .secondary-btn { background: #181818; color: #e5d8ec; border: 1px solid #333; padding: 11px; width: 100%; border-radius: 10px; font-weight: 700; cursor: pointer; letter-spacing: 0.8px; margin-top: 8px; font-size: 0.72rem; }
-        .secondary-btn:hover { border-color: var(--amethyst); color: #fff; }
-        .link-action { background: none; border: none; color: #888; font-size: 0.62rem; cursor: pointer; text-decoration: underline; padding: 0; }
-        .link-action:hover { color: #fff; }
-        
-        input, textarea { background: #181818; border: 1px solid #333; color: #fff; width: 100%; padding: 11px 12px; border-radius: 10px; margin-bottom: 8px; outline: none; font-family: inherit; font-size: 0.85rem; }
-        input:focus, textarea:focus { border-color: var(--amethyst); }
-
-        .ship-progress-wrap { margin-bottom: 10px; text-align: left; }
-        .ship-progress-label { font-size: 0.62rem; color: #bbb; margin-bottom: 5px; font-weight: 600; }
-        .ship-progress-track { width: 100%; height: 6px; background: #1c1c1c; border-radius: 999px; overflow: hidden; border: 1px solid #292929; }
-        .ship-progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--amethyst), var(--green)); transition: width 0.3s ease; }
-
-        .faq-list { text-align: left; display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
-        .faq-card { background: #161616; border: 1px solid #242424; border-radius: 10px; padding: 10px 12px; }
-        .faq-q { font-size: 0.74rem; font-weight: 700; color: #fff; margin-bottom: 4px; }
-        .faq-a { font-size: 0.7rem; color: #aaa; line-height: 1.45; margin: 0; }
-
-        .star-row { display: flex; justify-content: center; gap: 6px; margin-bottom: 10px; }
-        .star-pick { background: #181818; border: 1px solid #333; color: #666; border-radius: 8px; padding: 6px 10px; font-size: 0.85rem; cursor: pointer; transition: 0.2s; }
-        .star-pick.active { border-color: var(--gold); color: var(--gold); background: rgba(241, 196, 15, 0.12); }
-        .fb-list { max-height: 180px; overflow-y: auto; text-align: left; margin: 12px 0; display: flex; flex-direction: column; gap: 8px; }
-        .fb-item { background: #161616; border: 1px solid #242424; border-radius: 9px; padding: 9px 11px; }
-        .fb-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
-        .fb-author { font-size: 0.72rem; font-weight: 700; color: #fff; }
-        .fb-stars { font-size: 0.72rem; color: var(--gold); }
-        .fb-comment { font-size: 0.74rem; color: #ccc; margin: 0; line-height: 1.4; }
-        .fb-date { font-size: 0.58rem; color: #666; margin-top: 4px; }
-        .fb-empty { font-size: 0.72rem; color: #777; text-align: center; margin: 10px 0; }
-        
-        #shipping-msg { font-size: 0.65rem; margin-bottom: 10px; font-weight: bold; padding: 10px; border-radius: 8px; }
-        .msg-orange { background: var(--orange); color: #fff; }
-        .msg-green { background: var(--green); color: #fff; }
-        .msg-default { color: #aaa; border: 1px dashed #333; }
-
-        .qty-controls { display: flex; gap: 8px; align-items: center; }
-        .qty-btn { background: #222; color: #fff; border: 1px solid #444; width: 24px; height: 24px; border-radius: 4px; cursor: pointer; }
-        
-        .shipping-breakdown { font-size: 0.7rem; border-top: 1px solid #222; margin-top: 10px; padding-top: 10px; text-align: left; }
-        .ship-line { display: flex; justify-content: space-between; margin-bottom: 4px; }
-
-        #toast { position: fixed; top: -100px; left: 50%; transform: translateX(-50%); background: #111; border: 1px solid var(--amethyst); color: #fff; padding: 10px 20px; border-radius: 50px; z-index: 5000; transition: 0.4s; font-size: 0.75rem; box-shadow: 0 6px 20px rgba(0,0,0,0.6); }
-        #toast.show { top: 20px; }
-
-        @media (max-width: 450px) {
-            .product-grid, .bestseller-subgrid { grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 10px; }
-            .bestseller-section { padding: 0; }
-            .logo { font-size: 2rem; }
-            .controls-bar { flex-direction: column; }
-        }
-    </style>
-</head>
-<body>
-    <div id="toast">Ready</div>
-    <div id="app-download-banner" class="app-banner">
-        <div class="app-banner-copy">
-            <span class="app-banner-title">GET THE NYXEN APP</span>
-            <span id="app-banner-sub" class="app-banner-sub">Save NYXEN to your device for quick access</span>
-        </div>
-        <div class="app-banner-actions">
-            <button type="button" class="app-install-btn" onclick="triggerAppDownload()">DOWNLOAD APP</button>
-            <button type="button" class="app-dismiss-btn" onclick="dismissAppBanner()">✕</button>
-        </div>
-    </div>
-    <div id="promo-strip" class="promo-strip"></div>
-    
-    <header>
-        <div class="logo">NYXEN</div>
-        <div class="tagline">30% Oil-Based • France & Germany Concentrated Oils</div>
-        <div class="header-actions">
-            <button type="button" class="info-trigger" onclick="triggerAppDownload()">DOWNLOAD APP</button>
-            <button type="button" class="info-trigger" onclick="document.getElementById('faq-overlay').style.display='flex'">SHIPPING & FAQS</button>
-        </div>
-        <div class="filter-nav">
-            <button class="filter-btn active" onclick="setFilter('all', this)">ALL SCENTS</button>
-            <button class="filter-btn" onclick="setFilter('bestseller', this)">★ BEST SELLERS</button>
-            <button class="filter-btn" onclick="setFilter('male', this)">MALE</button>
-            <button class="filter-btn" onclick="setFilter('female', this)">FEMALE</button>
-        </div>
-        <div class="controls-bar">
-            <input type="text" id="search-input" placeholder="Search scent, notes, or vibe..." oninput="renderProducts()">
-            <select id="sort-select" onchange="renderProducts()">
-                <option value="featured">Sort: Featured</option>
-                <option value="bestselling">Most Sold</option>
-                <option value="instock">Filter: In Stock Only</option>
-            </select>
-        </div>
-        <div class="status-bar" id="status-bar">
-            <span id="status-count">Showing 0 scents</span>
-            <button type="button" class="reset-btn" id="reset-filters-btn" onclick="resetFilters()">Reset Filters</button>
-        </div>
-    </header>
-
-    <div id="product-grid" class="product-grid"></div>
-
-    <button class="cart-btn" onclick="document.getElementById('cart-overlay').style.display='flex'; updateCartUI();">
-        BAG (<span id="bag-count">0</span>)
-    </button>
-
-    <div id="ios-install-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
-        <div class="modal">
-            <div style="font-size:0.62rem; color:var(--amethyst); letter-spacing:2px; font-weight:bold; text-transform:uppercase;">INSTALL NYXEN</div>
-            <h3 style="color:#fff; letter-spacing: 1px; margin: 6px 0 8px;">ADD TO HOME SCREEN</h3>
-            <div class="faq-list">
-                <div class="faq-card">
-                    <div class="faq-q">iPhone / iPad (Safari)</div>
-                    <p class="faq-a">Tap the <strong>Share</strong> icon in Safari, then tap <strong>Add to Home Screen</strong>.</p>
-                </div>
-                <div class="faq-card">
-                    <div class="faq-q">Android (Chrome / Browser)</div>
-                    <p class="faq-a">Tap the browser menu (<strong>⋮</strong>) and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>
-                </div>
-            </div>
-            <p onclick="document.getElementById('ios-install-overlay').style.display='none'" style="cursor:pointer; margin-top:14px; font-size:0.65rem; color:#666;">CLOSE</p>
-        </div>
-    </div>
-
-    <div id="faq-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
-        <div class="modal">
-            <div style="font-size:0.62rem; color:var(--amethyst); letter-spacing:2px; font-weight:bold; text-transform:uppercase;">STORE GUIDE</div>
-            <h3 style="color:#fff; letter-spacing: 1px; margin: 6px 0 8px;">SHIPPING & FAQS</h3>
-            <div class="faq-list">
-                <div class="faq-card">
-                    <div class="faq-q">Formula & Price</div>
-                    <p class="faq-a">30% oil-based fragrances made with France & Germany concentrated oil-based ingredients at ₱199 per bottle.</p>
-                </div>
-                <div class="faq-card">
-                    <div class="faq-q">Shipping Rates</div>
-                    <p class="faq-a">3+ bottles unlock <strong>FREE SHIPPING</strong>. Below 3 bottles: ₱50 in Bacolod City, ₱110 within Negros, and ₱125 outside Negros.</p>
-                </div>
-                <div class="faq-card">
-                    <div class="faq-q">Ordering & Restocks</div>
-                    <p class="faq-a">Checkout via Messenger or copy your order summary from the bag. Tap <strong>REQUEST SCENT</strong> on out-of-stock items for restock updates.</p>
-                </div>
-            </div>
-            <p onclick="document.getElementById('faq-overlay').style.display='none'" style="cursor:pointer; margin-top:14px; font-size:0.65rem; color:#666;">CLOSE</p>
-        </div>
-    </div>
-
-    <div id="feedback-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
-        <div class="modal">
-            <div style="font-size:0.62rem; color:var(--amethyst); letter-spacing:2px; font-weight:bold; text-transform:uppercase;">SCENT REVIEWS</div>
-            <h3 id="fb-scent-title" style="color:#fff; letter-spacing: 1px; margin: 6px 0 10px; text-transform:uppercase;">SCENT NAME</h3>
-
-            <div id="fb-list" class="fb-list"></div>
-
-            <div style="border-top:1px solid #222; padding-top:12px; text-align:left;">
-                <div style="font-size:0.68rem; color:#ccc; font-weight:700; margin-bottom:6px; text-align:center;">Leave a Review</div>
-                <div class="star-row">
-                    <button type="button" class="star-pick active" data-val="1" onclick="setRating(1)">★</button>
-                    <button type="button" class="star-pick active" data-val="2" onclick="setRating(2)">★</button>
-                    <button type="button" class="star-pick active" data-val="3" onclick="setRating(3)">★</button>
-                    <button type="button" class="star-pick active" data-val="4" onclick="setRating(4)">★</button>
-                    <button type="button" class="star-pick active" data-val="5" onclick="setRating(5)">★</button>
-                </div>
-                <input type="text" id="fb-name" placeholder="Your Name">
-                <textarea id="fb-comment" rows="2" placeholder="Share how it smells or lasts..."></textarea>
-                <button type="button" class="checkout-btn" onclick="submitScentFeedback()">POST REVIEW</button>
-            </div>
-            <p onclick="document.getElementById('feedback-overlay').style.display='none'" style="cursor:pointer; margin-top:14px; font-size:0.65rem; color:#666;">CLOSE</p>
-        </div>
-    </div>
-
-    <div id="promo-popup-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
-        <div class="modal" style="padding: 16px;">
-            <img id="promo-popup-img" src="" alt="NYXEN Promo" style="width:100%; border-radius:10px; margin-bottom:10px; max-height:320px; object-fit:cover;">
-            <p id="promo-popup-text" style="font-size:0.8rem; color:#ddd; margin: 6px 0 12px;"></p>
-            <button class="checkout-btn" onclick="document.getElementById('promo-popup-overlay').style.display='none'">SHOP NOW</button>
-        </div>
-    </div>
-
-    <div id="request-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
-        <div class="modal">
-            <div style="font-size:0.65rem; color:var(--amethyst); letter-spacing:2px; font-weight:bold; text-transform:uppercase;">RESTOCK REQUEST</div>
-            <h3 id="req-scent-title" style="color:#fff; letter-spacing: 1px; margin: 6px 0 8px; text-transform:uppercase;">SCENT NAME</h3>
-            <p style="font-size:0.72rem; color:#999; margin: 0 0 14px; line-height:1.4;">Out of stock right now. Leave your details to log interest for the next batch.</p>
-            <input type="text" id="req-name" placeholder="Full Name">
-            <input type="text" id="req-contact" placeholder="Phone or Messenger">
-            <input type="number" id="req-qty" min="1" value="1" placeholder="Bottles wanted">
-            <button class="checkout-btn" onclick="submitScentRequest()">SEND REQUEST</button>
-            <p onclick="document.getElementById('request-overlay').style.display='none'" style="cursor:pointer; margin-top:15px; font-size:0.65rem; color:#666;">CANCEL</p>
-        </div>
-    </div>
-
-    <div id="cart-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
-        <div class="modal">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                <h3 style="color:var(--amethyst); letter-spacing: 2px; margin: 0;">YOUR BAG</h3>
-                <button type="button" id="clear-bag-btn" class="link-action" onclick="clearBag()" style="display:none;">Clear Bag</button>
-            </div>
-            <div id="shipping-msg" class="msg-default">3 BOTTLES = FREE SHIPPING</div>
-            <div class="ship-progress-wrap">
-                <div class="ship-progress-label" id="ship-progress-label">0/3 Bottles for Free Shipping</div>
-                <div class="ship-progress-track">
-                    <div class="ship-progress-fill" id="ship-progress-fill"></div>
-                </div>
-            </div>
-            
-            <div id="cart-items" style="margin:15px 0; text-align:left; font-size:0.75rem; max-height: 150px; overflow-y: auto;"></div>
-            
-            <div id="items-total-ui" style="font-weight:bold; font-size: 0.9rem; text-align: right;">ITEMS: ₱0</div>
-            
-            <div class="shipping-breakdown" id="ship-ui" style="display:none; color: #888;">
-                <div class="ship-line">
-                    <span>Shipping (<span id="ship-loc">Standard</span>):</span> 
-                    <span id="ship-cost" style="font-weight: bold;">₱0</span>
-                </div>
-                <div class="ship-line" style="font-size:0.85rem; color:#fff; font-weight:bold; margin-top:6px;">
-                    <span>Grand Total:</span>
-                    <span id="final-total-ui">TOTAL: ₱0</span>
-                </div>
-            </div>
-
-            <div style="margin-top: 14px; text-align: left;">
-                <input type="text" id="c-name" placeholder="Full Name" oninput="saveBuyerDetails()">
-                <input type="text" id="c-phone" placeholder="Mobile Number" oninput="saveBuyerDetails()">
-                <textarea id="c-addr" rows="2" placeholder="Delivery Address (e.g. Bacolod City, Negros Occidental)" oninput="saveBuyerDetails()"></textarea>
-            </div>
-
-            <button class="checkout-btn" onclick="submitOrder()">ORDER VIA MESSENGER</button>
-            <button type="button" class="secondary-btn" onclick="copyOrderSummary()">COPY ORDER SUMMARY</button>
-            <p onclick="document.getElementById('cart-overlay').style.display='none'" style="cursor:pointer; margin-top:14px; font-size:0.65rem; color:#666;">CLOSE BAG</p>
-        </div>
-    </div>
-</body>
-</html>
+        .empty-gender-note { grid-column: 1 / -1; color: #666; font-size: 0.75rem; text-align: center; padding: 14px; border: 1px dashed #222; border-radius: 8px; margin: 0
