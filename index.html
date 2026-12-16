@@ -639,6 +639,59 @@
             window.notify("Your shopping bag has been cleared.");
         };
 
+        window.submitOrder = async () => {
+            const name = document.getElementById('c-name')?.value.trim() || '';
+            const phone = document.getElementById('c-phone')?.value.trim() || '';
+            const addr = document.getElementById('c-addr')?.value.trim() || '';
+
+            if (!name || !phone || !addr || !Array.isArray(window.bag) || window.bag.length === 0) {
+                return window.notify("Please complete your contact details, address, and bag before checkout.");
+            }
+
+            window.saveBuyerDetails();
+
+            const affiliateCode = (
+                new URLSearchParams(window.location.search).get("ref") ||
+                localStorage.getItem(STORAGE_AFFILIATE_KEY) ||
+                window.activeAffiliate ||
+                ""
+            ).trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+
+            if (affiliateCode) {
+                window.activeAffiliate = affiliateCode;
+                try {
+                    localStorage.setItem(STORAGE_AFFILIATE_KEY, affiliateCode);
+                } catch (e) {}
+            }
+
+            const itemsTotal = window.bag.reduce((sum, item) => sum + Number(item.price || 0), 0);
+            const shipDetails = window.calculateShipping(addr);
+            const finalTotal = itemsTotal + shipDetails.fee;
+
+            try {
+                const docRef = await addDoc(collection(db, "orders"), {
+                    customerName: name,
+                    phoneNumber: phone,
+                    address: addr,
+                    items: window.bag,
+                    totalAmount: finalTotal,
+                    affiliateCode: affiliateCode || null,
+                    status: "Pending",
+                    date: Date.now()
+                });
+
+                const summaryMsg = buildOrderSummaryText(docRef.id.slice(-5).toUpperCase());
+                window.bag = [];
+                persistBag();
+                updateCartUI();
+                window.notify("Order submitted! Opening Messenger...");
+                window.location.href = `https://m.me/296084720263105?text=${encodeURIComponent(summaryMsg)}`;
+            } catch (e) {
+                console.error("Order submit error:", e);
+                window.notify(`Unable to submit order (${e.code || "error"}).`);
+            }
+        };
+
         window.updateCartUI = () => {
             const countEl = document.getElementById('bag-count');
             const itemsEl = document.getElementById('cart-items');
@@ -683,563 +736,28 @@
                 itemsTotalEl.innerText = `ITEMS: ₱0`;
                 if (finalTotalEl) finalTotalEl.innerText = `TOTAL: ₱0`;
                 if (shipUiEl) shipUiEl.style.display = 'none';
-                shipMsgEl.className = 'msg-default';
-                shipMsgEl.innerText = '3 BOTTLES = FREE SHIPPING';
+                if (shipMsgEl) shipMsgEl.innerText = 'Add 3 bottles to unlock free shipping.';
                 return;
             }
 
-            const grouped = {};
-            window.bag.forEach((item, idx) => {
-                const key = item.docId || item.name;
-                if (!grouped[key]) {
-                    grouped[key] = { ...item, count: 0, indices: [] };
-                }
-                grouped[key].count += 1;
-                grouped[key].indices.push(idx);
-            });
-
-            itemsEl.innerHTML = Object.values(grouped).map(g => `
-                <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid #1e1e1e; gap:8px;">
-                    <div>
-                        <div style="font-weight:700; color:#fff;">${g.name}</div>
-                        <small style="color:#999;">₱${g.price} each</small>
-                    </div>
-                    <div class="qty-controls">
-                        <button type="button" class="qty-btn" onclick="removeFromBag(${g.indices[g.indices.length - 1]})">−</button>
-                        <span style="font-weight:700; min-width:16px; text-align:center;">${g.count}</span>
-                        <button type="button" class="qty-btn" onclick="addMoreFromCart('${(g.docId || g.name).replace(/'/g, "\\'")}', '${g.name.replace(/'/g, "\\'")}', ${g.price})">+</button>
-                    </div>
-                </div>
-            `).join('');
-
             itemsTotalEl.innerText = `ITEMS: ₱${subtotal.toLocaleString()}`;
-
-            if (totalCount >= 3) {
-                shipMsgEl.className = 'msg-green';
-                shipMsgEl.innerText = `FREE SHIPPING UNLOCKED (${totalCount} BOTTLES)`;
-            } else {
-                const needed = 3 - totalCount;
-                shipMsgEl.className = 'msg-orange';
-                shipMsgEl.innerText = `ADD ${needed} MORE BOTTLE${needed > 1 ? 'S' : ''} FOR FREE SHIPPING`;
-            }
-
-            if (shipUiEl) {
-                shipUiEl.style.display = 'block';
-                shipCostEl.innerText = ship.fee === 0 ? 'FREE' : `₱${ship.fee}`;
-                if (shipLocEl) shipLocEl.innerText = ship.loc;
-            }
             if (finalTotalEl) finalTotalEl.innerText = `TOTAL: ₱${grandTotal.toLocaleString()}`;
-        };
-
-        window.addMoreFromCart = (docId, name, price) => {
-            const product = rawInventory.find(item => item._id === docId || item.name === name);
-            const availableQty = Number(product?.qty ?? 0);
-            const alreadyInBag = window.bag.filter(item => item.docId === docId || item.name === name).length;
-            if (availableQty <= 0 || alreadyInBag >= availableQty) {
-                return window.notify(`No additional stock is available for ${name}.`);
-            }
-            window.bag.push({ docId, name, price });
-            persistBag();
-            updateCartUI();
-        };
-
-        window.addToBag = async (docId, name, price, img, btn) => {
-            const product = rawInventory.find(item => item._id === docId || item.name === name);
-            const availableQty = Number(product?.qty ?? 0);
-            const alreadyInBag = window.bag.filter(item => item.docId === docId || item.name === name).length;
-
-            if (availableQty <= 0) {
-                return window.notify(`${name} is currently out of stock.`);
-            }
-            if (alreadyInBag >= availableQty) {
-                return window.notify(`Only ${availableQty} bottle${availableQty > 1 ? 's' : ''} of ${name} available.`);
-            }
-
-            const imgId = `img-${docId.replace(/[^a-zA-Z0-9]/g, '')}`;
-            const originalImg = document.getElementById(imgId);
-            const cartBtn = document.querySelector('.cart-btn');
-
-            if (originalImg && cartBtn) {
-                const rect = originalImg.getBoundingClientRect();
-                const cartRect = cartBtn.getBoundingClientRect();
-                const flyer = originalImg.cloneNode();
-                
-                flyer.classList.add('fly-item');
-                flyer.style.top = rect.top + 'px';
-                flyer.style.left = rect.left + 'px';
-                flyer.style.width = rect.width + 'px';
-                flyer.style.height = rect.height + 'px';
-                document.body.appendChild(flyer);
-
-                requestAnimationFrame(() => {
-                    flyer.style.top = (cartRect.top + 10) + 'px';
-                    flyer.style.left = (cartRect.left + 10) + 'px';
-                    flyer.style.width = '30px';
-                    flyer.style.height = '30px';
-                    flyer.style.opacity = '0.3';
-                });
-
-                setTimeout(() => {
-                    flyer.remove();
-                    cartBtn.style.transform = 'scale(1.15)';
-                    setTimeout(() => cartBtn.style.transform = 'scale(1)', 200);
-                }, 800);
-            }
-
-            window.bag.push({ docId, name, price });
-            persistBag();
-            updateCartUI();
-            try {
-                await updateDoc(doc(db, "inventory", docId), { clicks: increment(1) });
-            } catch (e) {}
-
-            window.notify(`${name} has been added to your bag.`);
-            if (btn) {
-                btn.innerText = "ADDED ✓";
-                setTimeout(() => {
-                    if (!btn.disabled) btn.innerText = "ADD TO BAG";
-                }, 1000);
+            if (shipUiEl) shipUiEl.style.display = 'flex';
+            if (shipCostEl) shipCostEl.innerText = `₱${ship.fee}`;
+            if (shipLocEl) shipLocEl.innerText = `(${ship.loc})`;
+            if (shipMsgEl) {
+                shipMsgEl.innerText = totalCount >= 3
+                    ? 'Free shipping applied to your order.'
+                    : `Add ${3 - totalCount} more bottle(s) for free shipping.`;
             }
         };
 
-        window.removeFromBag = (index) => {
-            window.bag.splice(index, 1);
-            persistBag();
-            updateCartUI();
-        };
-
-        window.submitOrder = async () => {
-            const name = document.getElementById('c-name').value.trim();
-            const phone = document.getElementById('c-phone').value.trim();
-            const addr = document.getElementById('c-addr').value.trim();
-            if (!name || !phone || !addr || window.bag.length === 0) {
-                return window.notify("Please complete your contact details, address, and bag before checkout.");
-            }
-
-            saveBuyerDetails();
-            
-            const itemsTotal = window.bag.reduce((s, i) => s + i.price, 0);
-            const shipDetails = calculateShipping(addr);
-            const finalTotal = itemsTotal + shipDetails.fee;
-
-            const qtyByDocId = {};
-            window.bag.forEach(item => {
-                const key = item.docId || item.name;
-                qtyByDocId[key] = (qtyByDocId[key] || 0) + 1;
-            });
-
-            try {
-                const docRef = await addDoc(collection(db, "orders"), {
-                    customerName: name,
-                    phoneNumber: phone,
-                    address: addr,
-                    items: window.bag,
-                    totalAmount: finalTotal,
-                    affiliateCode: window.activeAffiliate || null,
-                    status: "Pending",
-                    date: Date.now()
-                });
-
-                await Promise.all(
-                    Object.entries(qtyByDocId).map(([docId, count]) =>
-                        updateDoc(doc(db, "inventory", docId), {
-                            soldCount: increment(count),
-                            qty: increment(-count)
-                        }).catch(() => {})
-                    )
-                );
-
-                const orderID = docRef.id.slice(-5).toUpperCase();
-                const msg = buildOrderSummaryText(orderID);
-                window.bag = [];
-                persistBag();
-                updateCartUI();
-                window.location.href = `https://m.me/296084720263105?text=${encodeURIComponent(msg)}`;
-            } catch (e) {
-                console.error("Order submit error:", e);
-                window.notify(`Unable to submit your order right now (${e.code || "error"}).`);
-            }
-        };
-
-        window.addEventListener("DOMContentLoaded", () => {
+        document.addEventListener('DOMContentLoaded', () => {
             loadPersistedState();
             updateCartUI();
-            showAppBanner();
         });
     </script>
-
-    <style>
-        :root { --amethyst: #9b59b2; --amethyst-glow: rgba(155, 89, 178, 0.35); --gold: #f1c40f; --bg: #050505; --card: #121212; --orange: #e67e22; --green: #2ecc71; }
-        *, *::before, *::after { box-sizing: border-box; }
-        body { background: var(--bg); color: #fff; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; margin: 0; padding: 0 0 90px; user-select: none; overflow-x: hidden; }
-        
-        .promo-strip { display: none; background: linear-gradient(90deg, #6c3483, #9b59b2, #6c3483); color: #fff; text-align: center; font-size: 0.65rem; font-weight: 700; letter-spacing: 1.5px; padding: 8px 12px; text-transform: uppercase; }
-
-        .app-banner { display: none; align-items: center; justify-content: space-between; gap: 10px; background: #140d1b; border-bottom: 1px solid rgba(155, 89, 178, 0.4); padding: 9px 14px; font-size: 0.7rem; }
-        .app-banner-copy { display: flex; flex-direction: column; gap: 2px; text-align: left; }
-        .app-banner-title { font-weight: 800; color: #fff; letter-spacing: 0.6px; font-size: 0.7rem; }
-        .app-banner-sub { color: #c7b2d4; font-size: 0.6rem; }
-        .app-install-btn { background: var(--amethyst); color: #fff; border: none; border-radius: 7px; padding: 8px 12px; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.8px; cursor: pointer; flex-shrink: 0; }
-        .app-install-btn:hover { background: #ad6bc6; }
-
-        .browser-bar { display: none; align-items: center; justify-content: space-between; gap: 10px; background: #181022; border-bottom: 1px solid rgba(155, 89, 178, 0.45); padding: 9px 14px; font-size: 0.68rem; }
-        .browser-bar-text { color: #e8daf2; font-weight: 600; text-align: left; }
-        .browser-open-btn { background: var(--amethyst); color: #fff; border: none; border-radius: 7px; padding: 7px 11px; font-size: 0.6rem; font-weight: 800; letter-spacing: 0.7px; cursor: pointer; flex-shrink: 0; }
-
-        header { text-align: center; padding: 30px 18px 14px; background: radial-gradient(circle at top, #191020 0%, #050505 75%); }
-        .logo { font-size: 2.4rem; font-weight: 200; letter-spacing: 8px; margin-bottom: 4px; text-shadow: 0 0 24px rgba(155, 89, 182, 0.45); }
-        .tagline { color: var(--amethyst); font-size: 0.62rem; letter-spacing: 2px; text-transform: uppercase; opacity: 0.92; font-weight: 600; }
-        .info-trigger { margin-top: 8px; background: transparent; border: 1px solid #2b2b2b; color: #b9b9b9; border-radius: 999px; padding: 4px 11px; font-size: 0.56rem; letter-spacing: 1.2px; font-weight: 700; cursor: pointer; transition: 0.2s; text-decoration: none; display: inline-block; }
-        .info-trigger:hover { border-color: var(--amethyst); color: #fff; }
-        
-        .fly-item { position: fixed; z-index: 9999; border-radius: 50%; object-fit: cover; pointer-events: none; transition: all 0.8s cubic-bezier(0.42, 0, 0.58, 1); border: 2px solid var(--amethyst); }
-
-        .filter-nav { display: flex; justify-content: center; gap: 8px; margin: 16px auto 10px; flex-wrap: wrap; max-width: 560px; }
-        .filter-btn { background: #0e0e0e; border: 1px solid #242424; color: #777; padding: 9px 12px; border-radius: 8px; font-size: 0.6rem; letter-spacing: 0.9px; cursor: pointer; transition: 0.25s; font-weight: bold; flex: 1; min-width: 112px; max-width: 136px; }
-        .filter-btn:hover { border-color: #444; color: #ccc; }
-        .filter-btn.active { border-color: var(--amethyst); color: #fff; background: rgba(155, 89, 178, 0.16); box-shadow: 0 0 12px rgba(155, 89, 178, 0.18); }
-
-        .controls-bar { display: flex; gap: 8px; max-width: 560px; margin: 0 auto 6px; }
-        .controls-bar input, .controls-bar select { margin-bottom: 0; padding: 10px 12px; font-size: 0.78rem; border-radius: 8px; background: #101010; border: 1px solid #242424; color: #eee; }
-        .controls-bar input { flex: 2; }
-        .controls-bar select { flex: 1; min-width: 145px; cursor: pointer; }
-
-        .status-bar { display: flex; justify-content: space-between; align-items: center; max-width: 560px; margin: 0 auto; padding: 2px 2px 0; font-size: 0.68rem; color: #888; min-height: 22px; }
-        .reset-btn { display: none; align-items: center; gap: 4px; background: #161616; color: #d7bde2; border: 1px solid #2e2e2e; border-radius: 6px; padding: 4px 9px; font-size: 0.62rem; font-weight: 700; cursor: pointer; }
-        .reset-btn:hover { border-color: var(--amethyst); color: #fff; }
-
-        .product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 16px; max-width: 1200px; margin: 0 auto; padding: 12px 15px 15px; }
-
-        .bestseller-section { grid-column: 1 / -1; margin-bottom: 18px; }
-        .bestseller-section:last-child { margin-bottom: 0; }
-        .bestseller-section-header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; margin-bottom: 12px; border-radius: 8px; background: #101010; border: 1px solid rgba(241, 196, 15, 0.28); font-size: 0.72rem; font-weight: 800; letter-spacing: 1.5px; color: var(--gold); }
-        .bestseller-section-header small { color: #999; font-weight: 600; letter-spacing: 0.5px; }
-        .bestseller-subgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 16px; }
-        .empty-gender-note { grid-column: 1 / -1; color: #666; font-size: 0.75rem; text-align: center; padding: 14px; border: 1px dashed #222; border-radius: 8px; margin: 0; }
-        
-        @keyframes fadeUp {
-            from { opacity: 0; transform: translateY(10px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-
-        .product-card { background: var(--card); border: 1px solid #222; position: relative; border-radius: 10px; overflow: hidden; transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease; animation: fadeUp 0.35s ease both; display: flex; flex-direction: column; }
-        .product-card:hover { transform: translateY(-3px); border-color: rgba(155, 89, 178, 0.5); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55); }
-        .product-card.best-card { border-color: rgba(241, 196, 15, 0.45); box-shadow: 0 6px 20px rgba(241, 196, 15, 0.08); }
-        
-        .bestseller-badge {
-            position: absolute;
-            top: 10px;
-            left: 10px;
-            background: linear-gradient(135deg, #f1c40f, #d4ac0d);
-            color: #050505;
-            font-size: 0.56rem;
-            font-weight: 900;
-            letter-spacing: 0.8px;
-            padding: 4px 8px;
-            border-radius: 4px;
-            z-index: 6;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
-            display: flex;
-            align-items: center;
-            gap: 3px;
-        }
-        .star-icon { font-size: 0.65rem; }
-
-        .product-card.out { border-color: #1c1c1c; }
-        .product-card.out .portrait-box::after {
-            content: "OUT OF STOCK";
-            position: absolute;
-            inset: 0;
-            background: rgba(0, 0, 0, 0.65);
-            color: #e0e0e0;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: 800;
-            font-size: 0.9rem;
-            letter-spacing: 2px;
-            z-index: 10;
-        }
-        .product-card.out img { filter: grayscale(0.85) brightness(0.55); }
-
-        .portrait-box { aspect-ratio: 2/3; overflow: hidden; background: #000; position: relative; }
-        .portrait-box img { width: 100%; height: 100%; object-fit: cover; filter: brightness(0.86); transition: transform 0.4s ease; }
-        .product-card:hover .portrait-box img { transform: scale(1.04); }
-        
-        .price-label { position: absolute; top: 10px; right: 0; background: var(--amethyst); padding: 4px 12px; font-weight: bold; z-index: 6; font-size: 0.8rem; clip-path: polygon(15% 0, 100% 0, 100% 100%, 0% 100%); box-shadow: 0 4px 10px rgba(0,0,0,0.4); }
-        
-        .info { padding: 12px 12px 14px; text-align: center; display: flex; flex-direction: column; flex: 1; justify-content: space-between; gap: 8px; }
-        .gender-pill { font-size: 0.52rem; color: var(--amethyst); letter-spacing: 1.1px; text-transform: uppercase; font-weight: 700; margin-bottom: 3px; }
-        .info h3 { font-size: 0.78rem; letter-spacing: 0.8px; margin: 0 0 5px; text-transform: uppercase; line-height: 1.3; }
-        .scent-notes { font-size: 0.62rem; color: #aaa; line-height: 1.35; margin-bottom: 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-
-        .meta-row { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; margin-bottom: 2px; }
-        .rating-pill { font-size: 0.6rem; color: var(--gold); font-weight: 700; }
-        .rating-empty { font-size: 0.58rem; color: #666; }
-        .feedback-link-btn { background: #191919; border: 1px solid #2d2d2d; color: #d7bde2; border-radius: 5px; padding: 3px 7px; font-size: 0.54rem; font-weight: 700; letter-spacing: 0.6px; cursor: pointer; transition: 0.2s; }
-        .feedback-link-btn:hover { border-color: var(--amethyst); color: #fff; background: rgba(155, 89, 178, 0.18); }
-        
-        .sales-proof { display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 0.64rem; margin-bottom: 8px; flex-wrap: wrap; }
-        .sold-count { color: #f5cba7; font-weight: 700; }
-        .dot-sep { color: #444; }
-        .stock-count { color: #888; }
-        .stock-count.low-stock { color: var(--orange); font-weight: 700; }
-
-        .add-btn { background: #fff; color: #000; border: none; padding: 10px; width: 100%; font-weight: 800; cursor: pointer; margin-top: auto; font-size: 0.65rem; letter-spacing: 1px; border-radius: 6px; transition: background 0.2s, color 0.2s, transform 0.15s; }
-        .add-btn:hover:not(:disabled) { background: var(--amethyst); color: #fff; }
-        .add-btn:active:not(:disabled) { transform: scale(0.97); }
-        .add-btn:disabled { background: #262626; color: #666; cursor: not-allowed; }
-
-        .request-btn {
-            background: rgba(155, 89, 178, 0.14);
-            color: #d7bde2;
-            border: 1px solid var(--amethyst);
-            padding: 10px;
-            width: 100%;
-            font-weight: 800;
-            cursor: pointer;
-            margin-top: auto;
-            font-size: 0.65rem;
-            letter-spacing: 1px;
-            border-radius: 6px;
-            transition: background 0.2s, color 0.2s, transform 0.15s;
-        }
-        .request-btn:hover { background: var(--amethyst); color: #fff; }
-        .request-btn:active { transform: scale(0.97); }
-        
-        .cart-btn { position: fixed; bottom: 20px; right: 20px; background: var(--amethyst); padding: 14px 20px; border-radius: 50px; border: none; color: #fff; font-weight: bold; z-index: 1000; cursor: pointer; box-shadow: 0 8px 25px rgba(155, 89, 178, 0.45); font-size: 0.8rem; transition: transform 0.3s; }
-        
-        .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.9); backdrop-filter: blur(8px); display: none; align-items: center; justify-content: center; z-index: 2000; padding: 12px; }
-        .modal { background: #111; padding: 24px 20px; border-radius: 15px; border: 1px solid rgba(155, 89, 178, 0.35); width: 100%; max-width: 420px; text-align: center; max-height: 90vh; overflow-y: auto; }
-        
-        .checkout-btn { background: var(--amethyst); color: #fff; border: none; padding: 14px; width: 100%; border-radius: 10px; font-weight: bold; cursor: pointer; letter-spacing: 1px; margin-top: 8px; font-size: 0.85rem; }
-        .secondary-btn { background: #181818; color: #e5d8ec; border: 1px solid #333; padding: 11px; width: 100%; border-radius: 10px; font-weight: 700; cursor: pointer; letter-spacing: 0.8px; margin-top: 8px; font-size: 0.72rem; }
-        .secondary-btn:hover { border-color: var(--amethyst); color: #fff; }
-        .link-action { background: none; border: none; color: #888; font-size: 0.62rem; cursor: pointer; text-decoration: underline; padding: 0; }
-        .link-action:hover { color: #fff; }
-        
-        input, textarea { background: #181818; border: 1px solid #333; color: #fff; width: 100%; padding: 11px 12px; border-radius: 10px; margin-bottom: 8px; outline: none; font-family: inherit; font-size: 0.85rem; }
-        input:focus, textarea:focus { border-color: var(--amethyst); }
-
-        .aff-badge { display: none; background: rgba(155, 89, 178, 0.16); border: 1px solid rgba(155, 89, 178, 0.45); color: #e5d2f2; font-size: 0.65rem; font-weight: 700; padding: 6px 10px; border-radius: 8px; margin-bottom: 10px; text-align: center; }
-
-        .ship-progress-wrap { margin-bottom: 10px; text-align: left; }
-        .ship-progress-label { font-size: 0.62rem; color: #bbb; margin-bottom: 5px; font-weight: 600; }
-        .ship-progress-track { width: 100%; height: 6px; background: #1c1c1c; border-radius: 999px; overflow: hidden; border: 1px solid #292929; }
-        .ship-progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--amethyst), var(--green)); transition: width 0.3s ease; }
-
-        .faq-list { text-align: left; display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
-        .faq-card { background: #161616; border: 1px solid #242424; border-radius: 10px; padding: 10px 12px; }
-        .faq-q { font-size: 0.74rem; font-weight: 700; color: #fff; margin-bottom: 4px; }
-        .faq-a { font-size: 0.7rem; color: #aaa; line-height: 1.45; margin: 0; }
-
-        .star-row { display: flex; justify-content: center; gap: 6px; margin-bottom: 10px; }
-        .star-pick { background: #181818; border: 1px solid #333; color: #666; border-radius: 8px; padding: 6px 10px; font-size: 0.85rem; cursor: pointer; transition: 0.2s; }
-        .star-pick.active { border-color: var(--gold); color: var(--gold); background: rgba(241, 196, 15, 0.12); }
-        .fb-list { max-height: 180px; overflow-y: auto; text-align: left; margin: 12px 0; display: flex; flex-direction: column; gap: 8px; }
-        .fb-item { background: #161616; border: 1px solid #242424; border-radius: 9px; padding: 9px 11px; }
-        .fb-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
-        .fb-author { font-size: 0.72rem; font-weight: 700; color: #fff; }
-        .fb-stars { font-size: 0.72rem; color: var(--gold); }
-        .fb-comment { font-size: 0.74rem; color: #ccc; margin: 0; line-height: 1.4; }
-        .fb-date { font-size: 0.58rem; color: #666; margin-top: 4px; }
-        .fb-empty { font-size: 0.72rem; color: #777; text-align: center; margin: 10px 0; }
-        
-        #shipping-msg { font-size: 0.65rem; margin-bottom: 10px; font-weight: bold; padding: 10px; border-radius: 8px; }
-        .msg-orange { background: var(--orange); color: #fff; }
-        .msg-green { background: var(--green); color: #fff; }
-        .msg-default { color: #aaa; border: 1px dashed #333; }
-
-        .qty-controls { display: flex; gap: 8px; align-items: center; }
-        .qty-btn { background: #222; color: #fff; border: 1px solid #444; width: 24px; height: 24px; border-radius: 4px; cursor: pointer; }
-        
-        .shipping-breakdown { font-size: 0.7rem; border-top: 1px solid #222; margin-top: 10px; padding-top: 10px; text-align: left; }
-        .ship-line { display: flex; justify-content: space-between; margin-bottom: 4px; }
-
-        #toast { position: fixed; top: -100px; left: 50%; transform: translateX(-50%); background: #111; border: 1px solid var(--amethyst); color: #fff; padding: 10px 20px; border-radius: 50px; z-index: 5000; transition: 0.4s; font-size: 0.75rem; box-shadow: 0 6px 20px rgba(0,0,0,0.6); }
-        #toast.show { top: 20px; }
-
-        @media (max-width: 450px) {
-            .product-grid, .bestseller-subgrid { grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 10px; }
-            .bestseller-section { padding: 0; }
-            .logo { font-size: 2rem; }
-            .controls-bar { flex-direction: column; }
-        }
-    </style>
 </head>
 <body>
-    <div id="toast">Ready</div>
-    <div id="app-download-banner" class="app-banner">
-        <div class="app-banner-copy">
-            <span class="app-banner-title">GET THE NYXEN APP</span>
-            <span class="app-banner-sub">Install NYXEN on your device for faster access</span>
-        </div>
-        <button type="button" class="app-install-btn" onclick="installWebApp()">DOWNLOAD APP</button>
-    </div>
-    <div id="external-browser-bar" class="browser-bar">
-        <span class="browser-bar-text">Opened in Messenger — switch to your browser for full functionality</span>
-        <button type="button" class="browser-open-btn" onclick="openInDefaultBrowser()">OPEN BROWSER</button>
-    </div>
-    <div id="promo-strip" class="promo-strip"></div>
-    
-    <header>
-        <div class="logo">NYXEN</div>
-        <div class="tagline">30% Oil-Based • France & Germany Concentrated Oils</div>
-        <div>
-            <button type="button" class="info-trigger" onclick="document.getElementById('faq-overlay').style.display='flex'">SHIPPING & FAQS</button>
-            <a class="info-trigger" href="/8/affiliate.html" style="margin-left:6px;">AFFILIATE PORTAL</a>
-        </div>
-        <div class="filter-nav">
-            <button class="filter-btn active" onclick="setFilter('all', this)">ALL SCENTS</button>
-            <button class="filter-btn" onclick="setFilter('bestseller', this)">★ BEST SELLERS</button>
-            <button class="filter-btn" onclick="setFilter('male', this)">MALE</button>
-            <button class="filter-btn" onclick="setFilter('female', this)">FEMALE</button>
-        </div>
-        <div class="controls-bar">
-            <input type="text" id="search-input" placeholder="Search scent, notes, or vibe..." oninput="renderProducts()">
-            <select id="sort-select" onchange="renderProducts()">
-                <option value="featured">Sort: Featured</option>
-                <option value="bestselling">Most Sold</option>
-                <option value="instock">Filter: In Stock Only</option>
-            </select>
-        </div>
-        <div class="status-bar" id="status-bar">
-            <span id="status-count">Showing 0 scents</span>
-            <button type="button" class="reset-btn" id="reset-filters-btn" onclick="resetFilters()">Reset Filters</button>
-        </div>
-    </header>
-
-    <div id="product-grid" class="product-grid"></div>
-
-    <button class="cart-btn" onclick="document.getElementById('cart-overlay').style.display='flex'; updateCartUI();">
-        BAG (<span id="bag-count">0</span>)
-    </button>
-
-    <div id="install-help-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
-        <div class="modal">
-            <div style="font-size:0.62rem; color:var(--amethyst); letter-spacing:2px; font-weight:bold; text-transform:uppercase;">APP INSTALLATION</div>
-            <h3 style="color:#fff; letter-spacing: 1px; margin: 6px 0 8px;">ADD TO HOME SCREEN</h3>
-            <div class="faq-list">
-                <div class="faq-card">
-                    <div class="faq-q">iPhone / iPad (Safari)</div>
-                    <p class="faq-a">Tap the <strong>Share</strong> icon in Safari, then select <strong>Add to Home Screen</strong>.</p>
-                </div>
-                <div class="faq-card">
-                    <div class="faq-q">Android (Chrome / Browser)</div>
-                    <p class="faq-a">Tap the browser menu (<strong>⋮</strong>) and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>
-                </div>
-            </div>
-            <p onclick="document.getElementById('install-help-overlay').style.display='none'" style="cursor:pointer; margin-top:14px; font-size:0.65rem; color:#666;">CLOSE</p>
-        </div>
-    </div>
-
-    <div id="faq-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
-        <div class="modal">
-            <div style="font-size:0.62rem; color:var(--amethyst); letter-spacing:2px; font-weight:bold; text-transform:uppercase;">STORE GUIDE</div>
-            <h3 style="color:#fff; letter-spacing: 1px; margin: 6px 0 8px;">SHIPPING & FAQS</h3>
-            <div class="faq-list">
-                <div class="faq-card">
-                    <div class="faq-q">Formula & Price</div>
-                    <p class="faq-a">30% oil-based fragrances formulated with France & Germany concentrated oil-based ingredients at ₱199 per bottle.</p>
-                </div>
-                <div class="faq-card">
-                    <div class="faq-q">Shipping Rates</div>
-                    <p class="faq-a">3 or more bottles qualify for <strong>FREE SHIPPING</strong>. Orders under 3 bottles: ₱50 in Bacolod City, ₱110 within Negros, and ₱125 outside Negros.</p>
-                </div>
-                <div class="faq-card">
-                    <div class="faq-q">Ordering & Restocks</div>
-                    <p class="faq-a">Complete checkout via Messenger or copy your order summary from the bag. Select <strong>REQUEST SCENT</strong> on unavailable scents to log restock interest.</p>
-                </div>
-            </div>
-            <p onclick="document.getElementById('faq-overlay').style.display='none'" style="cursor:pointer; margin-top:14px; font-size:0.65rem; color:#666;">CLOSE</p>
-        </div>
-    </div>
-
-    <div id="feedback-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
-        <div class="modal">
-            <div style="font-size:0.62rem; color:var(--amethyst); letter-spacing:2px; font-weight:bold; text-transform:uppercase;">SCENT REVIEWS</div>
-            <h3 id="fb-scent-title" style="color:#fff; letter-spacing: 1px; margin: 6px 0 10px; text-transform:uppercase;">SCENT NAME</h3>
-
-            <div id="fb-list" class="fb-list"></div>
-
-            <div style="border-top:1px solid #222; padding-top:12px; text-align:left;">
-                <div style="font-size:0.68rem; color:#ccc; font-weight:700; margin-bottom:6px; text-align:center;">Submit a Review</div>
-                <div class="star-row">
-                    <button type="button" class="star-pick active" data-val="1" onclick="setRating(1)">★</button>
-                    <button type="button" class="star-pick active" data-val="2" onclick="setRating(2)">★</button>
-                    <button type="button" class="star-pick active" data-val="3" onclick="setRating(3)">★</button>
-                    <button type="button" class="star-pick active" data-val="4" onclick="setRating(4)">★</button>
-                    <button type="button" class="star-pick active" data-val="5" onclick="setRating(5)">★</button>
-                </div>
-                <input type="text" id="fb-name" placeholder="Your Name">
-                <textarea id="fb-comment" rows="2" placeholder="Share your thoughts on scent profile and longevity..."></textarea>
-                <button type="button" class="checkout-btn" onclick="submitScentFeedback()">POST REVIEW</button>
-            </div>
-            <p onclick="document.getElementById('feedback-overlay').style.display='none'" style="cursor:pointer; margin-top:14px; font-size:0.65rem; color:#666;">CLOSE</p>
-        </div>
-    </div>
-
-    <div id="promo-popup-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
-        <div class="modal" style="padding: 16px;">
-            <img id="promo-popup-img" src="" alt="NYXEN Promo" style="width:100%; border-radius:10px; margin-bottom:10px; max-height:320px; object-fit:cover;">
-            <p id="promo-popup-text" style="font-size:0.8rem; color:#ddd; margin: 6px 0 12px;"></p>
-            <button class="checkout-btn" onclick="document.getElementById('promo-popup-overlay').style.display='none'">SHOP NOW</button>
-        </div>
-    </div>
-
-    <div id="request-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
-        <div class="modal">
-            <div style="font-size:0.65rem; color:var(--amethyst); letter-spacing:2px; font-weight:bold; text-transform:uppercase;">RESTOCK REQUEST</div>
-            <h3 id="req-scent-title" style="color:#fff; letter-spacing: 1px; margin: 6px 0 8px; text-transform:uppercase;">SCENT NAME</h3>
-            <p style="font-size:0.72rem; color:#999; margin: 0 0 14px; line-height:1.4;">This scent is currently out of stock. Submit your details so we can notify you when restocked.</p>
-            <input type="text" id="req-name" placeholder="Full Name">
-            <input type="text" id="req-contact" placeholder="Mobile Number or Messenger">
-            <input type="number" id="req-qty" min="1" value="1" placeholder="Quantity Needed">
-            <button class="checkout-btn" onclick="submitScentRequest()">SEND REQUEST</button>
-            <p onclick="document.getElementById('request-overlay').style.display='none'" style="cursor:pointer; margin-top:15px; font-size:0.65rem; color:#666;">CANCEL</p>
-        </div>
-    </div>
-
-    <div id="cart-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
-        <div class="modal">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                <h3 style="color:var(--amethyst); letter-spacing: 2px; margin: 0;">YOUR BAG</h3>
-                <button type="button" id="clear-bag-btn" class="link-action" onclick="clearBag()" style="display:none;">Clear Bag</button>
-            </div>
-            <div id="active-affiliate-badge" class="aff-badge"></div>
-            <div id="shipping-msg" class="msg-default">3 BOTTLES = FREE SHIPPING</div>
-            <div class="ship-progress-wrap">
-                <div class="ship-progress-label" id="ship-progress-label">0/3 Bottles for Free Shipping</div>
-                <div class="ship-progress-track">
-                    <div class="ship-progress-fill" id="ship-progress-fill"></div>
-                </div>
-            </div>
-            
-            <div id="cart-items" style="margin:15px 0; text-align:left; font-size:0.75rem; max-height: 150px; overflow-y: auto;"></div>
-            
-            <div id="items-total-ui" style="font-weight:bold; font-size: 0.9rem; text-align: right;">ITEMS: ₱0</div>
-            
-            <div class="shipping-breakdown" id="ship-ui" style="display:none; color: #888;">
-                <div class="ship-line">
-                    <span>Shipping (<span id="ship-loc">Standard</span>):</span> 
-                    <span id="ship-cost" style="font-weight: bold;">₱0</span>
-                </div>
-                <div class="ship-line" style="font-size:0.85rem; color:#fff; font-weight:bold; margin-top:6px;">
-                    <span>Grand Total:</span>
-                    <span id="final-total-ui">TOTAL: ₱0</span>
-                </div>
-            </div>
-
-            <div style="margin-top: 14px; text-align: left;">
-                <input type="text" id="c-name" placeholder="Full Name" oninput="saveBuyerDetails()">
-                <input type="text" id="c-phone" placeholder="Mobile Number" oninput="saveBuyerDetails()">
-                <textarea id="c-addr" rows="2" placeholder="Delivery Address (e.g. Bacolod City, Negros Occidental)" oninput="saveBuyerDetails()"></textarea>
-            </div>
-
-            <button class="checkout-btn" onclick="submitOrder()">ORDER VIA MESSENGER</button>
-            <button type="button" class="secondary-btn" onclick="copyOrderSummary()">COPY ORDER SUMMARY</button>
-            <p onclick="document.getElementById('cart-overlay').style.display='none'" style="cursor:pointer; margin-top:14px; font-size:0.65rem; color:#666;">CLOSE BAG</p>
-        </div>
-    </div>
 </body>
 </html>
