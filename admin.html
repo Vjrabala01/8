@@ -25,7 +25,6 @@
         const db = getFirestore(app);
         const auth = getAuth(app);
 
-        // Keep latest inventory snapshot in memory for direct sale validation & best-seller rendering
         let latestInventory = [];
 
         function escapeJsStr(val) {
@@ -33,6 +32,18 @@
                 .replace(/\\/g, "\\\\")
                 .replace(/'/g, "\\'")
                 .replace(/"/g, "&quot;");
+        }
+
+        function updateNewScentPreview(url) {
+            const preview = document.getElementById('p-img-preview');
+            const trimmed = (url || '').trim();
+            if (!trimmed) {
+                preview.style.display = 'none';
+                preview.removeAttribute('src');
+                return;
+            }
+            preview.src = trimmed;
+            preview.style.display = 'block';
         }
 
         // --- CLOUDINARY UPLOAD LOGIC (NO CROPPING) ---
@@ -45,56 +56,64 @@
                 multiple: false,
                 showSkipCropButton: false
             }, (error, result) => {
-                if (!error && result && result.event === "success") {
-                    document.getElementById(inputId).value = result.info.secure_url;
-                    alert("📸 Image Ready: Original size kept!");
+                if (error) {
+                    return alert("Upload failed: " + (error.message || "Please try again."));
+                }
+                if (result && result.event === "success") {
+                    const inputEl = document.getElementById(inputId);
+                    inputEl.value = result.info.secure_url;
+                    if (inputId === 'p-img') updateNewScentPreview(result.info.secure_url);
+                    alert("Photo uploaded to Cloudinary (original size kept).");
                 }
             });
         };
 
-        // --- CHANGE IMAGE FOR AN EXISTING SCENT ---
-        window.updateProductImage = async (docId, scentName) => {
+        // --- CHANGE IMAGE FOR AN EXISTING SCENT VIA CLOUDINARY ---
+        window.updateProductImage = (docId, scentName) => {
             const item = latestInventory.find(p => p._id === docId || p.name === scentName);
             const currentImg = item?.img || "";
 
-            const useUpload = confirm(
-                `Change photo for "${scentName}"?\n\nClick OK to upload via Cloudinary, or Cancel to enter/paste an image URL.`
-            );
+            cloudinary.openUploadWidget({
+                cloudName: 'ddcjkf3ez',
+                uploadPreset: 'nyxen_upload',
+                sources: ['local', 'camera', 'url'],
+                cropping: false,
+                multiple: false,
+                showSkipCropButton: false
+            }, async (error, result) => {
+                if (error) {
+                    return alert("Cloudinary error: " + (error.message || "Unable to upload photo."));
+                }
 
-            if (useUpload) {
-                cloudinary.openUploadWidget({
-                    cloudName: 'ddcjkf3ez',
-                    uploadPreset: 'nyxen_upload',
-                    sources: ['local', 'camera', 'url'],
-                    cropping: false,
-                    multiple: false,
-                    showSkipCropButton: false
-                }, async (error, result) => {
-                    if (!error && result && result.event === "success") {
-                        try {
-                            await updateDoc(doc(db, "inventory", docId), {
-                                img: result.info.secure_url
-                            });
-                            alert(`📸 Updated photo for ${scentName}!`);
-                        } catch (e) {
-                            alert("Error updating photo: " + e.message);
-                        }
+                if (result && result.event === "success") {
+                    try {
+                        await updateDoc(doc(db, "inventory", docId), {
+                            img: result.info.secure_url
+                        });
+                        alert(`Photo updated for ${scentName}.`);
+                    } catch (e) {
+                        alert("Failed to save photo: " + e.message);
                     }
-                });
-                return;
-            }
+                    return;
+                }
 
-            const newUrl = prompt(`Enter new image URL for "${scentName}":`, currentImg);
-            if (newUrl === null) return;
-            const trimmedUrl = newUrl.trim();
-            if (!trimmedUrl) return alert("Image URL cannot be empty!");
+                if (result && result.event === "close") {
+                    const pasteDirect = confirm("No Cloudinary upload completed. Do you want to paste an image URL instead?");
+                    if (!pasteDirect) return;
 
-            try {
-                await updateDoc(doc(db, "inventory", docId), { img: trimmedUrl });
-                alert(`✅ Updated photo URL for ${scentName}!`);
-            } catch (e) {
-                alert("Error updating photo URL: " + e.message);
-            }
+                    const manualUrl = prompt(`Paste image URL for "${scentName}":`, currentImg);
+                    if (manualUrl === null) return;
+                    const cleanUrl = manualUrl.trim();
+                    if (!cleanUrl) return alert("Image URL cannot be empty.");
+
+                    try {
+                        await updateDoc(doc(db, "inventory", docId), { img: cleanUrl });
+                        alert(`Photo URL updated for ${scentName}.`);
+                    } catch (e) {
+                        alert("Failed to save image URL: " + e.message);
+                    }
+                }
+            });
         };
 
         onAuthStateChanged(auth, (user) => {
@@ -103,16 +122,23 @@
         });
 
         window.handleLogin = async () => {
-            const email = document.getElementById('admin-email').value;
+            const email = document.getElementById('admin-email').value.trim();
             const pass = document.getElementById('admin-pass').value;
+            if (!email || !pass) return alert("Please enter both email and password.");
             try {
                 await signInWithEmailAndPassword(auth, email, pass);
             } catch (e) {
-                alert("Mali ang credentials, Bro!");
+                alert("Invalid email or password. Please try again.");
             }
         };
 
-        window.handleLogout = () => signOut(auth);
+        window.handleLogout = async () => {
+            try {
+                await signOut(auth);
+            } catch (e) {
+                alert("Failed to log out: " + e.message);
+            }
+        };
 
         // --- INVENTORY LOGIC ---
         window.saveProduct = async () => {
@@ -122,7 +148,9 @@
             const img = document.getElementById('p-img').value.trim();
             const gender = document.getElementById('p-gender').value;
 
-            if (!name || !price || !qty || !img) return alert("Punan lahat, Bro!");
+            if (!name || !price || !qty || !img) {
+                return alert("Please complete all fields and upload a photo first.");
+            }
 
             try {
                 await setDoc(doc(db, "inventory", name), {
@@ -137,10 +165,11 @@
                     testerCount: 0,
                     dateAdded: Date.now()
                 }, { merge: true });
-                alert("✅ Synced: Product is now live!");
+                alert(`${name} is now live on your store.`);
                 document.getElementById('p-form').reset();
+                updateNewScentPreview("");
             } catch (e) {
-                alert("Error: " + e.message);
+                alert("Failed to save scent: " + e.message);
             }
         };
 
@@ -148,7 +177,7 @@
             try {
                 await updateDoc(doc(db, "inventory", docId), { qty: increment(val) });
             } catch (e) {
-                alert("Error adjusting stock: " + e.message);
+                alert("Failed to update stock: " + e.message);
             }
         };
 
@@ -163,16 +192,17 @@
                     testerCount: increment(delta)
                 });
             } catch (e) {
-                alert("Error updating tester: " + e.message);
+                alert("Failed to update tester count: " + e.message);
             }
         };
 
         window.deleteProduct = async (docId) => {
-            if (!confirm("Delete this scent?")) return;
+            if (!confirm(`Remove "${docId}" from inventory?`)) return;
             try {
                 await deleteDoc(doc(db, "inventory", docId));
+                alert(`${docId} has been deleted.`);
             } catch (e) {
-                alert("Error deleting scent: " + e.message);
+                alert("Failed to delete scent: " + e.message);
             }
         };
 
@@ -182,7 +212,7 @@
             const currentQty = Number(item?.qty ?? 0);
 
             const input = prompt(
-                `Log Direct Sale (sold outside website) for "${scentName}"\nTotal Stock: ${currentQty}\n\nHow many bottles sold directly?`,
+                `Record Direct Sale for "${scentName}"\nTotal Stock Available: ${currentQty}\n\nEnter quantity sold:`,
                 "1"
             );
 
@@ -190,11 +220,11 @@
             const soldQty = Number(input);
 
             if (!Number.isInteger(soldQty) || soldQty <= 0) {
-                return alert("Maglagay ng valid whole number (1 or more), Bro!");
+                return alert("Please enter a whole number of 1 or more.");
             }
 
             if (soldQty > currentQty) {
-                return alert(`Kulangan ang stock! Total Stock lang ay ${currentQty}.`);
+                return alert(`Not enough stock. Only ${currentQty} available.`);
             }
 
             try {
@@ -204,9 +234,9 @@
                     directSoldCount: increment(soldQty),
                     lastDirectSaleAt: Date.now()
                 });
-                alert(`✅ Recorded ${soldQty} direct sale(s) for ${scentName}!`);
+                alert(`Recorded ${soldQty} direct sale(s) for ${scentName}.`);
             } catch (e) {
-                alert("Error recording direct sale: " + e.message);
+                alert("Failed to record direct sale: " + e.message);
             }
         };
 
@@ -232,7 +262,7 @@
 
             if (ranked.length === 0 || ranked[0].reorderScore === 0) {
                 topStat.innerText = ranked.length > 0 ? `${ranked[0].name} (0)` : "None yet";
-                container.innerHTML = `<div class="empty-note">No sales or testers recorded yet. Use <strong>+ Sale</strong> or <strong>+ Tester</strong> on any scent to track what to order.</div>`;
+                container.innerHTML = `<div class="empty-note">No sales or testers logged yet. Use <strong>+ Sale</strong> or <strong>+ Tester</strong> on any scent to guide restocking.</div>`;
                 return;
             }
 
@@ -267,7 +297,7 @@
             const disc = document.getElementById('promo-perc').value;
             const local = document.getElementById('promo-local').checked;
 
-            if (!img) return alert("Maglagay ka ng Banner Image Link!");
+            if (!img) return alert("Please upload or enter a promo banner image first.");
 
             try {
                 await setDoc(doc(db, "settings", "flash-sale"), {
@@ -277,23 +307,27 @@
                     active: true,
                     localQuick: local
                 });
-                alert("🚀 LIVE: Marketing Campaign activated!");
+                alert("Marketing campaign is now live.");
             } catch (e) {
-                alert("Error: " + e.message);
+                alert("Failed to activate campaign: " + e.message);
             }
         };
 
         // --- ORDERS LOGIC ---
         window.updateOrderStatus = async (id, status) => {
-            let updateData = { status: status };
+            const updateData = { status };
             if (status === "Shipped") {
-                const track = prompt("J&T Tracking Number:");
-                const eta = prompt("ETA (e.g. April 10):");
-                if (track) updateData.tracking = track;
-                if (eta) updateData.estimatedArrival = eta;
+                const track = prompt("Enter J&T Tracking Number:");
+                const eta = prompt("Enter Estimated Arrival (e.g., April 10):");
+                if (track) updateData.tracking = track.trim();
+                if (eta) updateData.estimatedArrival = eta.trim();
             }
-            await updateDoc(doc(db, "orders", id), updateData);
-            alert("Status Updated!");
+            try {
+                await updateDoc(doc(db, "orders", id), updateData);
+                alert("Order status updated.");
+            } catch (e) {
+                alert("Failed to update order status: " + e.message);
+            }
         };
 
         function loadDashboard() {
@@ -348,8 +382,8 @@
                             </td>
                             <td>${p.clicks || 0}</td>
                             <td class="action-cell">
-                                <button type="button" class="img-edit-btn" title="Change scent image" onclick="updateProductImage('${safeDocId}', '${safeTitle}')">
-                                    <i class="fa-solid fa-image"></i> Photo
+                                <button type="button" class="img-edit-btn" title="Upload new scent photo via Cloudinary" onclick="updateProductImage('${safeDocId}', '${safeTitle}')">
+                                    <i class="fa-solid fa-cloud-arrow-up"></i> Photo
                                 </button>
                                 <button type="button" class="direct-sale-btn" onclick="recordDirectSale('${safeDocId}', '${safeTitle}')">
                                     <i class="fa-solid fa-tag"></i> + Sale
@@ -398,6 +432,13 @@
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
             if (btnEl && btnEl.classList) btnEl.classList.add('active');
         };
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const pImgInput = document.getElementById('p-img');
+            if (pImgInput) {
+                pImgInput.addEventListener('input', (e) => updateNewScentPreview(e.target.value));
+            }
+        });
     </script>
 
     <style>
@@ -422,8 +463,12 @@
         input, select { background: #1a1a1a; border: 1px solid #333; color: white; padding: 12px; margin-bottom: 10px; width: 100%; border-radius: 8px; font-size: 0.9rem; outline: none; }
         input:focus { border-color: var(--amethyst); }
         
-        .btn-upload { background: #333; color: #9b59b2; border: 1px dashed #9b59b2; padding: 10px; border-radius: 8px; width: 100%; margin-bottom: 10px; font-weight: bold; cursor: pointer; font-size: 0.8rem; display: flex; align-items: center; justify-content: center; gap: 8px; }
+        .btn-upload { background: #333; color: #d29be6; border: 1px dashed #9b59b2; padding: 10px; border-radius: 8px; width: 100%; margin-bottom: 10px; font-weight: bold; cursor: pointer; font-size: 0.8rem; display: flex; align-items: center; justify-content: center; gap: 8px; }
         .btn-upload:hover { background: #1a1a1a; }
+
+        .upload-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+        .upload-row .btn-upload { margin-bottom: 0; }
+        .preview-thumb { width: 42px; height: 42px; border-radius: 6px; object-fit: cover; border: 1px solid #333; display: none; flex-shrink: 0; }
 
         .btn-main { background: var(--amethyst); color: white; border: none; padding: 15px; border-radius: 8px; width: 100%; font-weight: bold; cursor: pointer; transition: 0.3s; }
         .btn-main:active { transform: scale(0.98); }
@@ -529,10 +574,13 @@
                     <input type="number" id="p-qty" placeholder="Qty">
                 </div>
                 
-                <button type="button" class="btn-upload" onclick="openCloudinaryWidget('p-img')">
-                    <i class="fa-solid fa-camera"></i> Upload Perfume Photo
-                </button>
-                <input type="text" id="p-img" placeholder="Image URL (Auto-filled after upload)">
+                <div class="upload-row">
+                    <button type="button" class="btn-upload" onclick="openCloudinaryWidget('p-img')">
+                        <i class="fa-solid fa-cloud-arrow-up"></i> Upload via Cloudinary
+                    </button>
+                    <img id="p-img-preview" class="preview-thumb" alt="New scent preview">
+                </div>
+                <input type="text" id="p-img" placeholder="Cloudinary Image URL (Auto-filled after upload)">
                 
                 <select id="p-gender">
                     <option value="male">MALE</option>
@@ -579,9 +627,9 @@
             <label style="font-size: 0.7rem; color: #888;">Promo Banner Image:</label>
             
             <button type="button" class="btn-upload" onclick="openCloudinaryWidget('promo-img')" style="margin-top:5px;">
-                <i class="fa-solid fa-image"></i> Upload Promo Banner
+                <i class="fa-solid fa-cloud-arrow-up"></i> Upload Banner via Cloudinary
             </button>
-            <input type="text" id="promo-img" placeholder="https://i.postimg.cc/banner.jpg">
+            <input type="text" id="promo-img" placeholder="https://res.cloudinary.com/.../banner.jpg">
             
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 10px;">
                 <div>
