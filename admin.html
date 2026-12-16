@@ -137,7 +137,7 @@
             const currentQty = Number(item?.qty ?? 0);
 
             const input = prompt(
-                `Log Direct Sale (sold outside website) for "${scentName}"\nAvailable stock: ${currentQty}\n\nHow many bottles sold directly?`,
+                `Log Direct Sale (sold outside website) for "${scentName}"\nTotal Stock: ${currentQty}\n\nHow many bottles sold directly?`,
                 "1"
             );
 
@@ -149,7 +149,7 @@
             }
 
             if (soldQty > currentQty) {
-                return alert(`Kulangan ang stock! Available lang ay ${currentQty}.`);
+                return alert(`Kulangan ang stock! Total Stock lang ay ${currentQty}.`);
             }
 
             try {
@@ -159,7 +159,7 @@
                     directSoldCount: increment(soldQty),
                     lastDirectSaleAt: Date.now()
                 });
-                alert(`✅ Recorded ${soldQty} direct sale(s) for ${scentName}! Stock and Best Sellers updated.`);
+                alert(`✅ Recorded ${soldQty} direct sale(s) for ${scentName}!`);
             } catch (e) {
                 alert("Error recording direct sale: " + e.message);
             }
@@ -171,27 +171,27 @@
 
             const ranked = [...items]
                 .map(p => {
-                    const stock = Number(p.qty ?? 0);
-                    const sold = Number(p.soldCount ?? 0);
-                    const tester = Number(p.testerCount ?? 0);
-                    const totalSoldAndTester = sold + tester;
+                    const totalSold = Number(p.soldCount ?? 0);
+                    const totalStock = Number(p.qty ?? 0);
+                    const availTester = Number(p.testerCount ?? 0);
+                    const reorderScore = totalSold + availTester;
                     return {
                         ...p,
-                        stock,
-                        sold,
-                        tester,
-                        totalSoldAndTester
+                        totalSold,
+                        totalStock,
+                        availTester,
+                        reorderScore
                     };
                 })
-                .sort((a, b) => b.totalSoldAndTester - a.totalSoldAndTester || b.sold - a.sold || (b.clicks || 0) - (a.clicks || 0));
+                .sort((a, b) => b.reorderScore - a.reorderScore || b.totalSold - a.totalSold || (b.clicks || 0) - (a.clicks || 0));
 
-            if (ranked.length === 0 || ranked[0].totalSoldAndTester === 0) {
+            if (ranked.length === 0 || ranked[0].reorderScore === 0) {
                 topStat.innerText = ranked.length > 0 ? `${ranked[0].name} (0)` : "None yet";
-                container.innerHTML = `<div class="empty-note">No sales or testers logged yet. Use <strong>+ Sale</strong> or <strong>+ Tester</strong> on any scent to see what to order.</div>`;
+                container.innerHTML = `<div class="empty-note">No sales or testers recorded yet. Use <strong>+ Sale</strong> or <strong>+ Tester</strong> on any scent to track what to order.</div>`;
                 return;
             }
 
-            topStat.innerText = `${ranked[0].name} (${ranked[0].totalSoldAndTester})`;
+            topStat.innerText = `${ranked[0].name} (${ranked[0].totalSold} sold)`;
 
             container.innerHTML = ranked.map((p, idx) => {
                 const rankClass = idx === 0 ? "rank-1" : idx === 1 ? "rank-2" : idx === 2 ? "rank-3" : "rank-other";
@@ -202,12 +202,13 @@
                             <img src="${p.img}" class="table-img" alt="${p.name}">
                             <div>
                                 <div class="scent-name">${p.name}</div>
-                                <small class="gender-tag">${p.gender || 'scent'} • Stock: ${p.stock}</small>
+                                <small class="gender-tag">${p.gender || 'scent'}</small>
                             </div>
                         </div>
                         <div class="bestseller-right">
-                            <div class="sold-stock-line">Total (Sold + Tester): ${p.totalSoldAndTester}</div>
-                            <small class="sale-breakdown">Sold: ${p.sold} • <span class="tester-highlight">Tester: ${p.tester}</span></small>
+                            <div class="metric-row"><span class="metric-label">Total Sold:</span> <span class="val-sold">${p.totalSold}</span></div>
+                            <div class="metric-row"><span class="metric-label">Total Stock:</span> <span class="val-stock">${p.totalStock}</span></div>
+                            <div class="metric-row"><span class="metric-label">Available Tester:</span> <span class="val-tester">${p.availTester}</span></div>
                         </div>
                     </div>
                 `;
@@ -261,19 +262,18 @@
                     const p = d.data();
                     const docId = d.id;
                     const scentTitle = p.name || docId;
-                    const stock = Number(p.qty ?? 0);
-                    const soldTotal = Number(p.soldCount ?? 0);
-                    const testerCount = Number(p.testerCount ?? 0);
-                    const totalSoldAndTester = soldTotal + testerCount;
-                    latestInventory.push({ _id: docId, ...p, name: scentTitle, qty: stock, testerCount });
+                    const totalStock = Number(p.qty ?? 0);
+                    const totalSold = Number(p.soldCount ?? 0);
+                    const availTester = Number(p.testerCount ?? 0);
+                    latestInventory.push({ _id: docId, ...p, name: scentTitle, qty: totalStock, testerCount: availTester });
 
                     totalClicks += Number(p.clicks || 0);
-                    const low = stock <= 5 ? 'style="color:#e67e22; font-weight:bold;"' : '';
+                    const low = totalStock <= 5 ? 'style="color:#e67e22; font-weight:bold;"' : '';
                     const safeDocId = escapeJsStr(docId);
                     const safeTitle = escapeJsStr(scentTitle);
 
-                    const testerPillClass = testerCount > 0 ? "tester-pill active-tester" : "tester-pill no-tester";
-                    const testerLabel = testerCount > 0 ? `Tester: ${testerCount}` : "No Tester";
+                    const testerPillClass = availTester > 0 ? "tester-pill active-tester" : "tester-pill no-tester";
+                    const testerLabel = availTester > 0 ? `${availTester} available` : "None";
 
                     list.innerHTML += `
                         <tr>
@@ -282,10 +282,13 @@
                                 <div class="scent-name">${scentTitle}</div>
                                 <small class="gender-tag">${p.gender || ''}</small>
                             </td>
+                            <td>
+                                <span class="val-sold">${totalSold}</span>
+                            </td>
                             <td ${low}>
                                 <div class="qty-control">
                                     <button class="qty-btn" onclick="adjustStock('${safeDocId}', -1)">-</button>
-                                    <span>${stock}</span>
+                                    <span>${totalStock}</span>
                                     <button class="qty-btn" onclick="adjustStock('${safeDocId}', 1)">+</button>
                                 </div>
                             </td>
@@ -293,14 +296,10 @@
                                 <div class="tester-cell">
                                     <span class="${testerPillClass}">${testerLabel}</span>
                                     <div class="tester-btns">
-                                        <button type="button" class="tester-mini-btn" title="Remove tester" onclick="adjustTester('${safeDocId}', -1)" ${testerCount <= 0 ? 'disabled' : ''}>−</button>
+                                        <button type="button" class="tester-mini-btn" title="Remove tester" onclick="adjustTester('${safeDocId}', -1)" ${availTester <= 0 ? 'disabled' : ''}>−</button>
                                         <button type="button" class="tester-mini-btn add" title="Add tester" onclick="adjustTester('${safeDocId}', 1)">+ Tester</button>
                                     </div>
                                 </div>
-                            </td>
-                            <td>
-                                <div class="sold-pill">${totalSoldAndTester} total</div>
-                                <small class="sale-breakdown">Sold: ${soldTotal} • <span class="tester-highlight">Tester: ${testerCount}</span></small>
                             </td>
                             <td>${p.clicks || 0}</td>
                             <td class="action-cell">
@@ -397,10 +396,10 @@
         .tester-mini-btn.add { background: rgba(243, 156, 18, 0.16); color: #ffc870; border-color: rgba(243, 156, 18, 0.55); }
         .tester-mini-btn.add:hover { background: var(--tester-amber); color: #050505; }
         .tester-mini-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-        .tester-highlight { color: #ffb84d; font-weight: bold; }
 
-        .sold-pill { display: inline-block; background: rgba(155, 89, 178, 0.2); color: #d29be6; border: 1px solid rgba(155, 89, 178, 0.45); padding: 2px 7px; border-radius: 999px; font-weight: bold; font-size: 0.72rem; }
-        .sale-breakdown { display: block; color: #999; font-size: 0.68rem; margin-top: 2px; }
+        .val-sold { font-weight: bold; color: #2ecc71; }
+        .val-stock { font-weight: bold; color: #e2e8f0; }
+        .val-tester { font-weight: bold; color: #ffb84d; }
 
         .action-cell { display: flex; align-items: center; gap: 8px; }
         .direct-sale-btn { background: #1d2b22; color: #2ecc71; border: 1px solid #2ecc71; padding: 6px 9px; border-radius: 6px; font-size: 0.72rem; font-weight: bold; cursor: pointer; white-space: nowrap; }
@@ -418,8 +417,9 @@
         .bestseller-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px; border-radius: 8px; background: #161616; border: 1px solid #222; margin-bottom: 8px; }
         .bestseller-row:last-child { margin-bottom: 0; }
         .bestseller-left { display: flex; align-items: center; gap: 10px; }
-        .bestseller-right { text-align: right; }
-        .sold-stock-line { font-weight: bold; color: #2ecc71; font-size: 0.85rem; }
+        .bestseller-right { text-align: right; display: flex; flex-direction: column; gap: 2px; font-size: 0.76rem; }
+        .metric-row { color: #aaa; }
+        .metric-label { color: #999; }
 
         .rank-badge { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; font-size: 0.72rem; font-weight: bold; flex-shrink: 0; }
         .rank-1 { background: #f1c40f; color: #050505; }
@@ -493,7 +493,7 @@
         </div>
 
         <div class="card">
-            <h3>Best Sellers (Stock & Sold + Tester)</h3>
+            <h3>Best Sellers & Order Guide</h3>
             <div id="best-sellers-list"></div>
         </div>
 
@@ -501,7 +501,7 @@
             <div class="table-container">
                 <table>
                     <thead>
-                        <tr><th>Img</th><th>Scent</th><th>Stock</th><th>Tester</th><th>Sold + Tester</th><th>Hits</th><th>Action</th></tr>
+                        <tr><th>Img</th><th>Scent</th><th>Total Sold</th><th>Total Stock</th><th>Available Tester</th><th>Hits</th><th>Action</th></tr>
                     </thead>
                     <tbody id="product-list"></tbody>
                 </table>
