@@ -27,6 +27,9 @@
         const app = initializeApp(firebaseConfig);
         const db = getFirestore(app);
 
+        const STORAGE_BAG_KEY = "nyxen_bag_v1";
+        const STORAGE_BUYER_KEY = "nyxen_buyer_v1";
+
         window.bag = [];
         let currentFilter = 'all';
         let rawInventory = [];
@@ -38,6 +41,45 @@
 
         const BEST_SELLER_MIN_SOLD = 20;
         const BEST_SELLER_LIMIT_PER_GENDER = 5;
+
+        function persistBag() {
+            try {
+                localStorage.setItem(STORAGE_BAG_KEY, JSON.stringify(window.bag));
+            } catch (e) {}
+        }
+
+        function loadPersistedState() {
+            try {
+                const savedBag = JSON.parse(localStorage.getItem(STORAGE_BAG_KEY) || "[]");
+                if (Array.isArray(savedBag)) {
+                    window.bag = savedBag;
+                }
+            } catch (e) {}
+
+            try {
+                const savedBuyer = JSON.parse(localStorage.getItem(STORAGE_BUYER_KEY) || "{}");
+                if (savedBuyer && typeof savedBuyer === "object") {
+                    const nameEl = document.getElementById('c-name');
+                    const phoneEl = document.getElementById('c-phone');
+                    const addrEl = document.getElementById('c-addr');
+                    if (nameEl && savedBuyer.name) nameEl.value = savedBuyer.name;
+                    if (phoneEl && savedBuyer.phone) phoneEl.value = savedBuyer.phone;
+                    if (addrEl && savedBuyer.addr) addrEl.value = savedBuyer.addr;
+                }
+            } catch (e) {}
+        }
+
+        window.saveBuyerDetails = () => {
+            try {
+                const payload = {
+                    name: document.getElementById('c-name')?.value || '',
+                    phone: document.getElementById('c-phone')?.value || '',
+                    addr: document.getElementById('c-addr')?.value || ''
+                };
+                localStorage.setItem(STORAGE_BUYER_KEY, JSON.stringify(payload));
+            } catch (e) {}
+            updateCartUI();
+        };
 
         window.notify = (msg) => {
             const toast = document.getElementById('toast');
@@ -83,6 +125,7 @@
                 });
             });
             renderProducts();
+            updateCartUI();
         });
 
         onSnapshot(collection(db, "scent_feedback"), (snap) => {
@@ -493,6 +536,7 @@
 
         window.clearBag = () => {
             window.bag = [];
+            persistBag();
             updateCartUI();
             window.notify("Bag cleared.");
         };
@@ -588,6 +632,7 @@
                 return window.notify(`No more stock available for ${name}.`);
             }
             window.bag.push({ docId, name, price });
+            persistBag();
             updateCartUI();
         };
 
@@ -635,6 +680,7 @@
             }
 
             window.bag.push({ docId, name, price });
+            persistBag();
             updateCartUI();
             try {
                 await updateDoc(doc(db, "inventory", docId), { clicks: increment(1) });
@@ -651,6 +697,7 @@
 
         window.removeFromBag = (index) => {
             window.bag.splice(index, 1);
+            persistBag();
             updateCartUI();
         };
 
@@ -661,6 +708,8 @@
             if (!name || !phone || !addr || window.bag.length === 0) {
                 return window.notify("Please complete all order fields.");
             }
+
+            saveBuyerDetails();
             
             const itemsTotal = window.bag.reduce((s, i) => s + i.price, 0);
             const shipDetails = calculateShipping(addr);
@@ -694,11 +743,19 @@
 
                 const orderID = docRef.id.slice(-5).toUpperCase();
                 const msg = buildOrderSummaryText(orderID);
+                window.bag = [];
+                persistBag();
+                updateCartUI();
                 window.location.href = `https://m.me/296084720263105?text=${encodeURIComponent(msg)}`;
             } catch (e) {
                 window.notify("Order could not be submitted.");
             }
         };
+
+        window.addEventListener("DOMContentLoaded", () => {
+            loadPersistedState();
+            updateCartUI();
+        });
     </script>
 
     <style>
@@ -1020,9 +1077,9 @@
             </div>
 
             <div style="margin-top: 14px; text-align: left;">
-                <input type="text" id="c-name" placeholder="Full Name">
-                <input type="text" id="c-phone" placeholder="Mobile Number">
-                <textarea id="c-addr" rows="2" placeholder="Delivery Address (e.g. Bacolod City, Negros Occidental)" oninput="updateCartUI()"></textarea>
+                <input type="text" id="c-name" placeholder="Full Name" oninput="saveBuyerDetails()">
+                <input type="text" id="c-phone" placeholder="Mobile Number" oninput="saveBuyerDetails()">
+                <textarea id="c-addr" rows="2" placeholder="Delivery Address (e.g. Bacolod City, Negros Occidental)" oninput="saveBuyerDetails()"></textarea>
             </div>
 
             <button class="checkout-btn" onclick="submitOrder()">ORDER VIA MESSENGER</button>
