@@ -58,8 +58,10 @@
 
         const STORAGE_BAG_KEY = "nyxen_bag_v1";
         const STORAGE_BUYER_KEY = "nyxen_buyer_v1";
+        const STORAGE_AFFILIATE_KEY = "nyxen_affiliate_v1";
 
         window.bag = [];
+        window.activeAffiliate = "";
         let deferredInstallPrompt = null;
         let currentFilter = 'all';
         let rawInventory = [];
@@ -145,6 +147,17 @@
                     if (nameEl && savedBuyer.name) nameEl.value = savedBuyer.name;
                     if (phoneEl && savedBuyer.phone) phoneEl.value = savedBuyer.phone;
                     if (addrEl && savedBuyer.addr) addrEl.value = savedBuyer.addr;
+                }
+            } catch (e) {}
+
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const urlRef = (params.get("ref") || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+                const savedRef = (localStorage.getItem(STORAGE_AFFILIATE_KEY) || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+                const chosenRef = urlRef || savedRef;
+                if (chosenRef) {
+                    window.activeAffiliate = chosenRef;
+                    localStorage.setItem(STORAGE_AFFILIATE_KEY, chosenRef);
                 }
             } catch (e) {}
         }
@@ -585,12 +598,14 @@
             const itemsTotal = window.bag.reduce((s, i) => s + Number(i.price || 0), 0);
             const shipDetails = calculateShipping(addr);
             const finalTotal = itemsTotal + (window.bag.length > 0 ? shipDetails.fee : 0);
+            const affCode = window.activeAffiliate || "DIRECT";
 
             let msg = orderID ? `NYXEN ORDER #${orderID}\n\n` : `NYXEN ORDER\n\n`;
             window.bag.forEach(i => {
                 msg += `• ${i.name} (₱${i.price})\n`;
             });
             msg += `\nSubtotal: ₱${itemsTotal}\nShipping: ₱${shipDetails.fee} (${shipDetails.loc})\nTOTAL: ₱${finalTotal}`;
+            msg += `\nAffiliate Code: ${affCode}`;
             msg += `\n\nName: ${name}\nPhone: ${phone}\nAddress: ${addr}`;
             return msg;
         }
@@ -636,6 +651,7 @@
             const shipCostEl = document.getElementById('ship-cost');
             const shipLocEl = document.getElementById('ship-loc');
             const clearBtn = document.getElementById('clear-bag-btn');
+            const affBadgeEl = document.getElementById('active-affiliate-badge');
             const addrVal = document.getElementById('c-addr')?.value || '';
 
             const totalCount = window.bag.length;
@@ -645,6 +661,14 @@
 
             if (countEl) countEl.innerText = totalCount;
             if (clearBtn) clearBtn.style.display = totalCount > 0 ? 'inline-block' : 'none';
+            if (affBadgeEl) {
+                if (window.activeAffiliate) {
+                    affBadgeEl.style.display = 'block';
+                    affBadgeEl.innerText = `Referral Code Applied: ${window.activeAffiliate}`;
+                } else {
+                    affBadgeEl.style.display = 'none';
+                }
+            }
 
             const pct = Math.min(100, Math.round((totalCount / 3) * 100));
             if (shipBarFill) shipBarFill.style.width = `${pct}%`;
@@ -811,6 +835,7 @@
                     address: addr,
                     items: window.bag,
                     totalAmount: finalTotal,
+                    affiliateCode: window.activeAffiliate || null,
                     status: "Pending",
                     date: Date.now()
                 });
@@ -996,6 +1021,8 @@
         input, textarea { background: #181818; border: 1px solid #333; color: #fff; width: 100%; padding: 11px 12px; border-radius: 10px; margin-bottom: 8px; outline: none; font-family: inherit; font-size: 0.85rem; }
         input:focus, textarea:focus { border-color: var(--amethyst); }
 
+        .aff-badge { display: none; background: rgba(155, 89, 178, 0.16); border: 1px solid rgba(155, 89, 178, 0.45); color: #e5d2f2; font-size: 0.65rem; font-weight: 700; padding: 6px 10px; border-radius: 8px; margin-bottom: 10px; text-align: center; }
+
         .ship-progress-wrap { margin-bottom: 10px; text-align: left; }
         .ship-progress-label { font-size: 0.62rem; color: #bbb; margin-bottom: 5px; font-weight: 600; }
         .ship-progress-track { width: 100%; height: 6px; background: #1c1c1c; border-radius: 999px; overflow: hidden; border: 1px solid #292929; }
@@ -1178,6 +1205,7 @@
                 <h3 style="color:var(--amethyst); letter-spacing: 2px; margin: 0;">YOUR BAG</h3>
                 <button type="button" id="clear-bag-btn" class="link-action" onclick="clearBag()" style="display:none;">Clear Bag</button>
             </div>
+            <div id="active-affiliate-badge" class="aff-badge"></div>
             <div id="shipping-msg" class="msg-default">3 BOTTLES = FREE SHIPPING</div>
             <div class="ship-progress-wrap">
                 <div class="ship-progress-label" id="ship-progress-label">0/3 Bottles for Free Shipping</div>
