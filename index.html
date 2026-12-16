@@ -36,7 +36,6 @@
         let activeFeedbackScent = null;
         let selectedRating = 5;
 
-        // Minimum bottles sold before a scent qualifies as a Best Seller
         const BEST_SELLER_MIN_SOLD = 20;
         const BEST_SELLER_LIMIT_PER_GENDER = 5;
 
@@ -67,7 +66,6 @@
             renderProducts();
         };
 
-        // Sync live inventory (including soldCount from Admin direct sales + website orders)
         onSnapshot(collection(db, "inventory"), (snap) => {
             rawInventory = [];
             snap.forEach(d => {
@@ -87,7 +85,6 @@
             renderProducts();
         });
 
-        // Sync live customer feedback per scent
         onSnapshot(collection(db, "scent_feedback"), (snap) => {
             const grouped = {};
             snap.forEach(d => {
@@ -107,7 +104,6 @@
             }
         });
 
-        // Sync live promo/campaign settings from Admin
         onSnapshot(doc(db, "settings", "flash-sale"), (snap) => {
             const banner = document.getElementById('promo-strip');
             const modalOverlay = document.getElementById('promo-popup-overlay');
@@ -138,7 +134,7 @@
                 document.getElementById('promo-popup-img').src = promo.promoImg;
                 document.getElementById('promo-popup-text').innerText = promo.discount
                     ? `Enjoy ${promo.discount}% OFF before the offer ends!`
-                    : `Exclusive NYXEN Drop — Limited Bottles Available`;
+                    : `Limited Bottles Available`;
                 modalOverlay.style.display = 'flex';
                 sessionStorage.setItem('nyxen_promo_seen', '1');
             }
@@ -156,19 +152,21 @@
             return `<span class="rating-pill">★ ${avg.toFixed(1)} (${reviews.length})</span>`;
         }
 
-        function getProfileTagsHtml(product) {
-            const tags = [];
-            if (product.longevity) tags.push(product.longevity);
-            if (product.occasion) tags.push(product.occasion);
-            if (tags.length === 0) {
-                tags.push('30% Oil-Based');
-                tags.push('France & Germany Oils');
-            }
-            return `
-                <div class="profile-tags">
-                    ${tags.slice(0, 2).map(t => `<span class="profile-tag">${escapeHtml(t)}</span>`).join('')}
-                </div>
-            `;
+        function getQuickTag(product) {
+            if (product.occasion) return product.occasion;
+            if (product.longevity) return product.longevity;
+            return product.soldCount >= BEST_SELLER_MIN_SOLD ? 'Crowd Favorite' : 'Easy Daily Pick';
+        }
+
+        function isEasyDailyPick(product) {
+            const tagText = `${product.occasion} ${product.longevity} ${product.notes}`.toLowerCase();
+            return (
+                product.soldCount >= BEST_SELLER_MIN_SOLD ||
+                tagText.includes('daily') ||
+                tagText.includes('everyday') ||
+                tagText.includes('office') ||
+                tagText.includes('fresh')
+            );
         }
 
         function matchesSearchText(product, searchQuery) {
@@ -183,7 +181,6 @@
             return hay.includes(searchQuery);
         }
 
-        // Top 5 best sellers per gender (male / female) with 20+ bottles sold
         function getBestSellersByGender(items, genderKey, searchQuery = '', onlyInStock = false) {
             return [...items]
                 .filter(p => {
@@ -215,7 +212,7 @@
             const imgDomId = `img-${p._id.replace(/[^a-zA-Z0-9]/g, '')}`;
             const totalSoldLabel = `🔥 ${p.soldCount.toLocaleString()} sold`;
             const reviews = getScentReviews(p);
-            const noteText = p.notes ? p.notes : '30% Oil-Based • France & Germany Concentrated Oils';
+            const quickTag = getQuickTag(p);
 
             return `
                 <div class="product-card ${isOut ? 'out' : ''} ${isBestSeller ? 'best-card' : ''}" style="animation-delay: ${index * 0.04}s">
@@ -223,14 +220,12 @@
                     <div class="price-label">₱${p.price}</div>
                     <div class="portrait-box">
                         <img src="${p.img}" alt="${p.name}" id="${imgDomId}" loading="lazy">
-                        ${!isOut ? `<div class="inner-promo">3 BOTTLES = FREE SHIPPING</div>` : ''}
                     </div>
                     <div class="info">
                         <div>
-                            <div class="gender-pill">${p.gender || 'SIGNATURE'}</div>
+                            <div class="gender-pill">${p.gender || 'SIGNATURE'} • ${escapeHtml(quickTag)}</div>
                             <h3>${p.name}</h3>
-                            <div class="scent-notes" title="${escapeHtml(noteText)}">${escapeHtml(noteText)}</div>
-                            ${getProfileTagsHtml(p)}
+                            ${p.notes ? `<div class="scent-notes" title="${escapeHtml(p.notes)}">${escapeHtml(p.notes)}</div>` : ''}
                             <div class="meta-row">
                                 ${getRatingSummaryHtml(reviews)}
                                 <button type="button" class="feedback-link-btn" onclick="openFeedbackModal('${safeDocId}', '${safeName}')">
@@ -248,7 +243,7 @@
                             </div>
                             ${isOut
                                 ? `<button class="request-btn" onclick="openRequestModal('${safeDocId}', '${safeName}')">REQUEST SCENT</button>`
-                                : `<button class="add-btn" onclick="addToBag('${safeDocId}', '${safeName}', ${p.price}, '${safeImg}', this)">ADD TO COLLECTION</button>`
+                                : `<button class="add-btn" onclick="addToBag('${safeDocId}', '${safeName}', ${p.price}, '${safeImg}', this)">ADD TO BAG</button>`
                             }
                         </div>
                     </div>
@@ -274,7 +269,6 @@
 
             const bestSellerTab = getBestSellerTabSet(rawInventory, searchQuery, onlyInStock);
 
-            // Dedicated Best Sellers Tab: Top 5 Men + Top 5 Women with 20+ sold each
             if (currentFilter === 'bestseller') {
                 const { menTop5, womenTop5 } = bestSellerTab;
                 updateStatusBar(menTop5.length + womenTop5.length, searchQuery, sortBy);
@@ -318,18 +312,14 @@
                 if (!matchesSearchText(p, searchQuery)) return false;
                 if (onlyInStock && p.qty <= 0) return false;
                 if (currentFilter === 'all') return true;
+                if (currentFilter === 'daily') return isEasyDailyPick(p);
                 return p.gender && p.gender.toLowerCase() === currentFilter.toLowerCase();
             });
 
-            // Always put IN-STOCK scents first (qty > 0), then OUT-OF-STOCK scents
             filtered.sort((a, b) => {
                 const aInStock = a.qty > 0 ? 1 : 0;
                 const bInStock = b.qty > 0 ? 1 : 0;
                 if (bInStock !== aInStock) return bInStock - aInStock;
-
-                if (sortBy === 'bestselling') {
-                    return b.soldCount - a.soldCount;
-                }
                 return b.soldCount - a.soldCount;
             });
 
@@ -346,7 +336,6 @@
                 .join('');
         };
 
-        // --- SCENT FEEDBACK MODAL LOGIC ---
         window.setRating = (val) => {
             selectedRating = val;
             document.querySelectorAll('.star-pick').forEach(btn => {
@@ -361,7 +350,7 @@
             const reviews = feedbackByScent[activeFeedbackScent.docId] || feedbackByScent[activeFeedbackScent.name] || [];
 
             if (reviews.length === 0) {
-                listEl.innerHTML = `<p class="fb-empty">No customer feedback yet. Be the first to share how this scent performs.</p>`;
+                listEl.innerHTML = `<p class="fb-empty">No reviews yet. Share how this scent wears.</p>`;
                 return;
             }
 
@@ -404,7 +393,7 @@
             const comment = document.getElementById('fb-comment').value.trim();
 
             if (!reviewerName || !comment) {
-                return window.notify("Please enter your name and short feedback.");
+                return window.notify("Enter your name and short review.");
             }
 
             try {
@@ -417,13 +406,12 @@
                     date: Date.now()
                 });
                 document.getElementById('fb-comment').value = '';
-                window.notify("Thanks! Your feedback is now live.");
+                window.notify("Review posted.");
             } catch (e) {
-                window.notify("Could not save feedback. Please try again.");
+                window.notify("Could not post review.");
             }
         };
 
-        // --- OUT-OF-STOCK SCENT REQUEST MODAL LOGIC ---
         window.openRequestModal = (docId, scentName) => {
             activeRequestScent = { docId, name: scentName };
             document.getElementById('req-scent-title').innerText = scentName;
@@ -438,7 +426,7 @@
             const bottles = Math.max(1, Number(document.getElementById('req-qty').value) || 1);
 
             if (!customerName || !contact) {
-                return window.notify("Please enter your name and phone or Messenger.");
+                return window.notify("Enter your name and contact details.");
             }
 
             try {
@@ -457,14 +445,14 @@
                 }).catch(() => {});
 
                 document.getElementById('request-overlay').style.display = 'none';
-                window.notify(`Request sent for ${activeRequestScent.name}!`);
+                window.notify(`Restock request saved for ${activeRequestScent.name}.`);
 
-                const msg = `NYXEN SCENT RESTOCK REQUEST\n\nScent: ${activeRequestScent.name}\nBottles Wanted: ${bottles}\nName: ${customerName}\nContact: ${contact}\n\nPlease message me once this scent is back in stock!`;
-                if (confirm("Request saved! Would you also like to send this request directly on Messenger so we can notify you faster?")) {
+                const msg = `NYXEN RESTOCK REQUEST\n\nScent: ${activeRequestScent.name}\nBottles: ${bottles}\nName: ${customerName}\nContact: ${contact}`;
+                if (confirm("Request saved! Open Messenger to send a copy right now?")) {
                     window.location.href = `https://m.me/296084720263105?text=${encodeURIComponent(msg)}`;
                 }
             } catch (e) {
-                window.notify("Could not send request. Please try again.");
+                window.notify("Could not send request.");
             }
         };
 
@@ -484,20 +472,18 @@
             const shipDetails = calculateShipping(addr);
             const finalTotal = itemsTotal + (window.bag.length > 0 ? shipDetails.fee : 0);
 
-            let msg = orderID
-                ? `NYXEN PRIVATE COLLECTION ORDER #${orderID}\n\n`
-                : `NYXEN PRIVATE COLLECTION ORDER\n\n`;
+            let msg = orderID ? `NYXEN ORDER #${orderID}\n\n` : `NYXEN ORDER\n\n`;
             window.bag.forEach(i => {
                 msg += `• ${i.name} (₱${i.price})\n`;
             });
             msg += `\nSubtotal: ₱${itemsTotal}\nShipping: ₱${shipDetails.fee} (${shipDetails.loc})\nTOTAL: ₱${finalTotal}`;
-            msg += `\n\nRecipient: ${name}\nPhone: ${phone}\nAddress: ${addr}`;
+            msg += `\n\nName: ${name}\nPhone: ${phone}\nAddress: ${addr}`;
             return msg;
         }
 
         window.copyOrderSummary = async () => {
             if (!window.bag || window.bag.length === 0) {
-                return window.notify("Add at least one scent first.");
+                return window.notify("Your bag is empty.");
             }
             const summary = buildOrderSummaryText();
             try {
@@ -511,10 +497,16 @@
                     document.execCommand('copy');
                     ta.remove();
                 }
-                window.notify("Order summary copied!");
+                window.notify("Order summary copied.");
             } catch (e) {
-                window.notify("Could not copy automatically.");
+                window.notify("Copy failed in this browser.");
             }
+        };
+
+        window.clearBag = () => {
+            window.bag = [];
+            updateCartUI();
+            window.notify("Bag cleared.");
         };
 
         window.updateCartUI = () => {
@@ -528,6 +520,7 @@
             const shipUiEl = document.getElementById('ship-ui');
             const shipCostEl = document.getElementById('ship-cost');
             const shipLocEl = document.getElementById('ship-loc');
+            const clearBtn = document.getElementById('clear-bag-btn');
             const addrVal = document.getElementById('c-addr')?.value || '';
 
             const totalCount = window.bag.length;
@@ -536,22 +529,23 @@
             const grandTotal = subtotal + (totalCount > 0 ? ship.fee : 0);
 
             if (countEl) countEl.innerText = totalCount;
+            if (clearBtn) clearBtn.style.display = totalCount > 0 ? 'inline-block' : 'none';
 
             const pct = Math.min(100, Math.round((totalCount / 3) * 100));
             if (shipBarFill) shipBarFill.style.width = `${pct}%`;
             if (shipBarLabel) {
                 shipBarLabel.innerText = totalCount >= 3
                     ? '3/3 Bottles • Free Shipping Unlocked'
-                    : `${Math.min(totalCount, 3)}/3 Bottles toward Free Shipping`;
+                    : `${Math.min(totalCount, 3)}/3 Bottles for Free Shipping`;
             }
 
             if (totalCount === 0) {
-                itemsEl.innerHTML = `<p style="color:#666; text-align:center; margin:12px 0;">Your collection is empty.</p>`;
+                itemsEl.innerHTML = `<p style="color:#666; text-align:center; margin:12px 0;">Your bag is empty.</p>`;
                 itemsTotalEl.innerText = `ITEMS: ₱0`;
                 if (finalTotalEl) finalTotalEl.innerText = `TOTAL: ₱0`;
                 if (shipUiEl) shipUiEl.style.display = 'none';
                 shipMsgEl.className = 'msg-default';
-                shipMsgEl.innerText = 'COLLECT TOTAL OF 3 BOTTLES FOR FREE SHIPPING';
+                shipMsgEl.innerText = '3 BOTTLES = FREE SHIPPING';
                 return;
             }
 
@@ -583,7 +577,7 @@
 
             if (totalCount >= 3) {
                 shipMsgEl.className = 'msg-green';
-                shipMsgEl.innerText = `UNLOCKED: FREE SHIPPING (${totalCount} BOTTLES)`;
+                shipMsgEl.innerText = `FREE SHIPPING UNLOCKED (${totalCount} BOTTLES)`;
             } else {
                 const needed = 3 - totalCount;
                 shipMsgEl.className = 'msg-orange';
@@ -615,10 +609,10 @@
             const alreadyInBag = window.bag.filter(item => item.docId === docId || item.name === name).length;
 
             if (availableQty <= 0) {
-                return window.notify("Sorry, this scent is out of stock.");
+                return window.notify("Currently out of stock.");
             }
             if (alreadyInBag >= availableQty) {
-                return window.notify(`Only ${availableQty} bottle(s) left in stock.`);
+                return window.notify(`Only ${availableQty} left in stock.`);
             }
 
             const imgId = `img-${docId.replace(/[^a-zA-Z0-9]/g, '')}`;
@@ -658,11 +652,11 @@
                 await updateDoc(doc(db, "inventory", docId), { clicks: increment(1) });
             } catch (e) {}
 
-            window.notify(`Added ${name} to collection.`);
+            window.notify(`${name} added to bag.`);
             if (btn) {
-                btn.innerText = "COLLECTED ✓";
+                btn.innerText = "ADDED ✓";
                 setTimeout(() => {
-                    if (!btn.disabled) btn.innerText = "ADD TO COLLECTION";
+                    if (!btn.disabled) btn.innerText = "ADD TO BAG";
                 }, 1000);
             }
         };
@@ -677,7 +671,7 @@
             const phone = document.getElementById('c-phone').value.trim();
             const addr = document.getElementById('c-addr').value.trim();
             if (!name || !phone || !addr || window.bag.length === 0) {
-                return window.notify("Complete details required.");
+                return window.notify("Please complete all order fields.");
             }
             
             const itemsTotal = window.bag.reduce((s, i) => s + i.price, 0);
@@ -714,7 +708,7 @@
                 const msg = buildOrderSummaryText(orderID);
                 window.location.href = `https://m.me/296084720263105?text=${encodeURIComponent(msg)}`;
             } catch (e) {
-                window.notify("Order failed. Please try again.");
+                window.notify("Order could not be submitted.");
             }
         };
     </script>
@@ -724,36 +718,32 @@
         *, *::before, *::after { box-sizing: border-box; }
         body { background: var(--bg); color: #fff; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; margin: 0; padding: 0 0 90px; user-select: none; overflow-x: hidden; }
         
-        /* Live Promo Strip from Admin */
         .promo-strip { display: none; background: linear-gradient(90deg, #6c3483, #9b59b2, #6c3483); color: #fff; text-align: center; font-size: 0.65rem; font-weight: 700; letter-spacing: 1.5px; padding: 8px 12px; text-transform: uppercase; }
 
         header { text-align: center; padding: 30px 18px 14px; background: radial-gradient(circle at top, #191020 0%, #050505 75%); }
         .logo { font-size: 2.4rem; font-weight: 200; letter-spacing: 8px; margin-bottom: 4px; text-shadow: 0 0 24px rgba(155, 89, 182, 0.45); }
-        .tagline { color: var(--amethyst); font-size: 0.62rem; letter-spacing: 2.2px; text-transform: uppercase; opacity: 0.92; font-weight: 600; }
+        .tagline { color: var(--amethyst); font-size: 0.62rem; letter-spacing: 2px; text-transform: uppercase; opacity: 0.92; font-weight: 600; }
         .info-trigger { margin-top: 8px; background: transparent; border: 1px solid #2b2b2b; color: #b9b9b9; border-radius: 999px; padding: 4px 11px; font-size: 0.56rem; letter-spacing: 1.2px; font-weight: 700; cursor: pointer; transition: 0.2s; }
         .info-trigger:hover { border-color: var(--amethyst); color: #fff; }
         
-        /* Fly Animation */
         .fly-item { position: fixed; z-index: 9999; border-radius: 50%; object-fit: cover; pointer-events: none; transition: all 0.8s cubic-bezier(0.42, 0, 0.58, 1); border: 2px solid var(--amethyst); }
 
-        .filter-nav { display: flex; justify-content: center; gap: 8px; margin: 16px auto 10px; flex-wrap: wrap; max-width: 560px; }
-        .filter-btn { background: #0e0e0e; border: 1px solid #242424; color: #777; padding: 9px 12px; border-radius: 8px; font-size: 0.6rem; letter-spacing: 1px; cursor: pointer; transition: 0.25s; font-weight: bold; flex: 1; min-width: 110px; max-width: 136px; }
+        .filter-nav { display: flex; justify-content: center; gap: 7px; margin: 16px auto 10px; flex-wrap: wrap; max-width: 600px; }
+        .filter-btn { background: #0e0e0e; border: 1px solid #242424; color: #777; padding: 9px 10px; border-radius: 8px; font-size: 0.58rem; letter-spacing: 0.8px; cursor: pointer; transition: 0.25s; font-weight: bold; flex: 1; min-width: 105px; max-width: 118px; }
         .filter-btn:hover { border-color: #444; color: #ccc; }
         .filter-btn.active { border-color: var(--amethyst); color: #fff; background: rgba(155, 89, 178, 0.16); box-shadow: 0 0 12px rgba(155, 89, 178, 0.18); }
 
-        /* Search & Sort/Stock Controls */
-        .controls-bar { display: flex; gap: 8px; max-width: 560px; margin: 0 auto 6px; }
+        .controls-bar { display: flex; gap: 8px; max-width: 600px; margin: 0 auto 6px; }
         .controls-bar input, .controls-bar select { margin-bottom: 0; padding: 10px 12px; font-size: 0.78rem; border-radius: 8px; background: #101010; border: 1px solid #242424; color: #eee; }
         .controls-bar input { flex: 2; }
         .controls-bar select { flex: 1; min-width: 145px; cursor: pointer; }
 
-        .status-bar { display: flex; justify-content: space-between; align-items: center; max-width: 560px; margin: 0 auto; padding: 2px 2px 0; font-size: 0.68rem; color: #888; min-height: 22px; }
+        .status-bar { display: flex; justify-content: space-between; align-items: center; max-width: 600px; margin: 0 auto; padding: 2px 2px 0; font-size: 0.68rem; color: #888; min-height: 22px; }
         .reset-btn { display: none; align-items: center; gap: 4px; background: #161616; color: #d7bde2; border: 1px solid #2e2e2e; border-radius: 6px; padding: 4px 9px; font-size: 0.62rem; font-weight: 700; cursor: pointer; }
         .reset-btn:hover { border-color: var(--amethyst); color: #fff; }
 
         .product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 16px; max-width: 1200px; margin: 0 auto; padding: 12px 15px 15px; }
 
-        /* Best Seller Tab Gender Sections */
         .bestseller-section { grid-column: 1 / -1; margin-bottom: 18px; }
         .bestseller-section:last-child { margin-bottom: 0; }
         .bestseller-section-header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; margin-bottom: 12px; border-radius: 8px; background: #101010; border: 1px solid rgba(241, 196, 15, 0.28); font-size: 0.72rem; font-weight: 800; letter-spacing: 1.5px; color: var(--gold); }
@@ -770,7 +760,6 @@
         .product-card:hover { transform: translateY(-3px); border-color: rgba(155, 89, 178, 0.5); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55); }
         .product-card.best-card { border-color: rgba(241, 196, 15, 0.45); box-shadow: 0 6px 20px rgba(241, 196, 15, 0.08); }
         
-        /* BEST SELLER BADGE */
         .bestseller-badge {
             position: absolute;
             top: 10px;
@@ -790,7 +779,6 @@
         }
         .star-icon { font-size: 0.65rem; }
 
-        /* SOLD OUT STYLES */
         .product-card.out { border-color: #1c1c1c; }
         .product-card.out .portrait-box::after {
             content: "OUT OF STOCK";
@@ -807,34 +795,17 @@
             z-index: 10;
         }
         .product-card.out img { filter: grayscale(0.85) brightness(0.55); }
-        .product-card.out .inner-promo { display: none; }
 
         .portrait-box { aspect-ratio: 2/3; overflow: hidden; background: #000; position: relative; }
         .portrait-box img { width: 100%; height: 100%; object-fit: cover; filter: brightness(0.86); transition: transform 0.4s ease; }
         .product-card:hover .portrait-box img { transform: scale(1.04); }
-
-        .inner-promo {
-            position: absolute;
-            bottom: 0;
-            inset-x: 0;
-            background: linear-gradient(to top, rgba(0,0,0,0.88), transparent);
-            color: #d7bde2;
-            font-size: 0.52rem;
-            letter-spacing: 0.8px;
-            font-weight: 700;
-            padding: 14px 6px 6px;
-            text-align: center;
-        }
         
         .price-label { position: absolute; top: 10px; right: 0; background: var(--amethyst); padding: 4px 12px; font-weight: bold; z-index: 6; font-size: 0.8rem; clip-path: polygon(15% 0, 100% 0, 100% 100%, 0% 100%); box-shadow: 0 4px 10px rgba(0,0,0,0.4); }
         
         .info { padding: 12px 12px 14px; text-align: center; display: flex; flex-direction: column; flex: 1; justify-content: space-between; gap: 8px; }
-        .gender-pill { font-size: 0.52rem; color: var(--amethyst); letter-spacing: 1.5px; text-transform: uppercase; font-weight: 700; margin-bottom: 3px; }
+        .gender-pill { font-size: 0.52rem; color: var(--amethyst); letter-spacing: 1.1px; text-transform: uppercase; font-weight: 700; margin-bottom: 3px; }
         .info h3 { font-size: 0.78rem; letter-spacing: 0.8px; margin: 0 0 5px; text-transform: uppercase; line-height: 1.3; }
         .scent-notes { font-size: 0.62rem; color: #aaa; line-height: 1.35; margin-bottom: 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-
-        .profile-tags { display: flex; justify-content: center; gap: 4px; flex-wrap: wrap; margin-bottom: 6px; }
-        .profile-tag { background: #181818; border: 1px solid #262626; color: #c4b5cb; border-radius: 999px; padding: 2px 7px; font-size: 0.52rem; letter-spacing: 0.4px; }
 
         .meta-row { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; margin-bottom: 2px; }
         .rating-pill { font-size: 0.6rem; color: var(--gold); font-weight: 700; }
@@ -842,7 +813,6 @@
         .feedback-link-btn { background: #191919; border: 1px solid #2d2d2d; color: #d7bde2; border-radius: 5px; padding: 3px 7px; font-size: 0.54rem; font-weight: 700; letter-spacing: 0.6px; cursor: pointer; transition: 0.2s; }
         .feedback-link-btn:hover { border-color: var(--amethyst); color: #fff; background: rgba(155, 89, 178, 0.18); }
         
-        /* Total Sold + Stock Social Proof Row */
         .sales-proof { display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 0.64rem; margin-bottom: 8px; flex-wrap: wrap; }
         .sold-count { color: #f5cba7; font-weight: 700; }
         .dot-sep { color: #444; }
@@ -854,7 +824,6 @@
         .add-btn:active:not(:disabled) { transform: scale(0.97); }
         .add-btn:disabled { background: #262626; color: #666; cursor: not-allowed; }
 
-        /* Request Scent Button for Out-of-Stock Items */
         .request-btn {
             background: rgba(155, 89, 178, 0.14);
             color: #d7bde2;
@@ -880,23 +849,22 @@
         .checkout-btn { background: var(--amethyst); color: #fff; border: none; padding: 14px; width: 100%; border-radius: 10px; font-weight: bold; cursor: pointer; letter-spacing: 1px; margin-top: 8px; font-size: 0.85rem; }
         .secondary-btn { background: #181818; color: #e5d8ec; border: 1px solid #333; padding: 11px; width: 100%; border-radius: 10px; font-weight: 700; cursor: pointer; letter-spacing: 0.8px; margin-top: 8px; font-size: 0.72rem; }
         .secondary-btn:hover { border-color: var(--amethyst); color: #fff; }
+        .link-action { background: none; border: none; color: #888; font-size: 0.62rem; cursor: pointer; text-decoration: underline; padding: 0; }
+        .link-action:hover { color: #fff; }
         
         input, textarea { background: #181818; border: 1px solid #333; color: #fff; width: 100%; padding: 11px 12px; border-radius: 10px; margin-bottom: 8px; outline: none; font-family: inherit; font-size: 0.85rem; }
         input:focus, textarea:focus { border-color: var(--amethyst); }
 
-        /* Shipping Progress Bar in Bag */
         .ship-progress-wrap { margin-bottom: 10px; text-align: left; }
         .ship-progress-label { font-size: 0.62rem; color: #bbb; margin-bottom: 5px; font-weight: 600; }
         .ship-progress-track { width: 100%; height: 6px; background: #1c1c1c; border-radius: 999px; overflow: hidden; border: 1px solid #292929; }
         .ship-progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--amethyst), var(--green)); transition: width 0.3s ease; }
 
-        /* FAQ Modal Styles */
         .faq-list { text-align: left; display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
         .faq-card { background: #161616; border: 1px solid #242424; border-radius: 10px; padding: 10px 12px; }
         .faq-q { font-size: 0.74rem; font-weight: 700; color: #fff; margin-bottom: 4px; }
         .faq-a { font-size: 0.7rem; color: #aaa; line-height: 1.45; margin: 0; }
 
-        /* Feedback Modal Styles */
         .star-row { display: flex; justify-content: center; gap: 6px; margin-bottom: 10px; }
         .star-pick { background: #181818; border: 1px solid #333; color: #666; border-radius: 8px; padding: 6px 10px; font-size: 0.85rem; cursor: pointer; transition: 0.2s; }
         .star-pick.active { border-color: var(--gold); color: var(--gold); background: rgba(241, 196, 15, 0.12); }
@@ -944,6 +912,7 @@
         <div class="filter-nav">
             <button class="filter-btn active" onclick="setFilter('all', this)">ALL SCENTS</button>
             <button class="filter-btn" onclick="setFilter('bestseller', this)">★ BEST SELLERS</button>
+            <button class="filter-btn" onclick="setFilter('daily', this)">SAFE DAILY</button>
             <button class="filter-btn" onclick="setFilter('male', this)">MALE</button>
             <button class="filter-btn" onclick="setFilter('female', this)">FEMALE</button>
         </div>
@@ -967,39 +936,37 @@
         BAG (<span id="bag-count">0</span>)
     </button>
 
-    <!-- Shipping & FAQs Modal -->
     <div id="faq-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
         <div class="modal">
             <div style="font-size:0.62rem; color:var(--amethyst); letter-spacing:2px; font-weight:bold; text-transform:uppercase;">STORE GUIDE</div>
             <h3 style="color:#fff; letter-spacing: 1px; margin: 6px 0 8px;">SHIPPING & FAQS</h3>
             <div class="faq-list">
                 <div class="faq-card">
-                    <div class="faq-q">What makes NYXEN different?</div>
-                    <p class="faq-a">Every bottle is formulated at <strong>30% oil-based</strong> strength using <strong>France & Germany concentrated oil-based</strong> ingredients at ₱199 each.</p>
+                    <div class="faq-q">Formula & Price</div>
+                    <p class="faq-a">30% oil-based fragrances made with France & Germany concentrated oil-based ingredients at ₱199 per bottle.</p>
                 </div>
                 <div class="faq-card">
-                    <div class="faq-q">How much is shipping?</div>
-                    <p class="faq-a">Collect <strong>3 bottles</strong> for <strong>FREE SHIPPING</strong>. Under 3 bottles: ₱50 within Bacolod City, ₱110 within Negros, and ₱125 outside Negros.</p>
+                    <div class="faq-q">Shipping Rates</div>
+                    <p class="faq-a">3+ bottles unlock <strong>FREE SHIPPING</strong>. Below 3 bottles: ₱50 in Bacolod City, ₱110 within Negros, and ₱125 outside Negros.</p>
                 </div>
                 <div class="faq-card">
-                    <div class="faq-q">How do I order or request a restock?</div>
-                    <p class="faq-a">Add scents to your bag to checkout via Messenger or copy your order summary. For out-of-stock scents, tap <strong>REQUEST SCENT</strong> on the card.</p>
+                    <div class="faq-q">Ordering & Restocks</div>
+                    <p class="faq-a">Checkout via Messenger or copy your order summary from the bag. Tap <strong>REQUEST SCENT</strong> on out-of-stock items for restock updates.</p>
                 </div>
             </div>
             <p onclick="document.getElementById('faq-overlay').style.display='none'" style="cursor:pointer; margin-top:14px; font-size:0.65rem; color:#666;">CLOSE</p>
         </div>
     </div>
 
-    <!-- Scent Feedback & Reviews Modal -->
     <div id="feedback-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
         <div class="modal">
-            <div style="font-size:0.62rem; color:var(--amethyst); letter-spacing:2px; font-weight:bold; text-transform:uppercase;">SCENT FEEDBACK</div>
+            <div style="font-size:0.62rem; color:var(--amethyst); letter-spacing:2px; font-weight:bold; text-transform:uppercase;">SCENT REVIEWS</div>
             <h3 id="fb-scent-title" style="color:#fff; letter-spacing: 1px; margin: 6px 0 10px; text-transform:uppercase;">SCENT NAME</h3>
 
             <div id="fb-list" class="fb-list"></div>
 
             <div style="border-top:1px solid #222; padding-top:12px; text-align:left;">
-                <div style="font-size:0.68rem; color:#ccc; font-weight:700; margin-bottom:6px; text-align:center;">Leave Your Rating & Feedback</div>
+                <div style="font-size:0.68rem; color:#ccc; font-weight:700; margin-bottom:6px; text-align:center;">Leave a Review</div>
                 <div class="star-row">
                     <button type="button" class="star-pick active" data-val="1" onclick="setRating(1)">★</button>
                     <button type="button" class="star-pick active" data-val="2" onclick="setRating(2)">★</button>
@@ -1008,14 +975,13 @@
                     <button type="button" class="star-pick active" data-val="5" onclick="setRating(5)">★</button>
                 </div>
                 <input type="text" id="fb-name" placeholder="Your Name">
-                <textarea id="fb-comment" rows="2" placeholder="How does it smell, project, or last?"></textarea>
-                <button type="button" class="checkout-btn" onclick="submitScentFeedback()">POST FEEDBACK</button>
+                <textarea id="fb-comment" rows="2" placeholder="Share how it smells or lasts..."></textarea>
+                <button type="button" class="checkout-btn" onclick="submitScentFeedback()">POST REVIEW</button>
             </div>
             <p onclick="document.getElementById('feedback-overlay').style.display='none'" style="cursor:pointer; margin-top:14px; font-size:0.65rem; color:#666;">CLOSE</p>
         </div>
     </div>
 
-    <!-- Marketing Promo Pop-up synced from Admin -->
     <div id="promo-popup-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
         <div class="modal" style="padding: 16px;">
             <img id="promo-popup-img" src="" alt="NYXEN Promo" style="width:100%; border-radius:10px; margin-bottom:10px; max-height:320px; object-fit:cover;">
@@ -1024,26 +990,28 @@
         </div>
     </div>
 
-    <!-- Out-of-Stock Scent Request Modal -->
     <div id="request-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
         <div class="modal">
             <div style="font-size:0.65rem; color:var(--amethyst); letter-spacing:2px; font-weight:bold; text-transform:uppercase;">RESTOCK REQUEST</div>
             <h3 id="req-scent-title" style="color:#fff; letter-spacing: 1px; margin: 6px 0 8px; text-transform:uppercase;">SCENT NAME</h3>
-            <p style="font-size:0.72rem; color:#999; margin: 0 0 14px; line-height:1.4;">Currently out of stock. Reserve your interest below and we’ll prioritize this scent in our next batch.</p>
-            <input type="text" id="req-name" placeholder="Your Full Name">
-            <input type="text" id="req-contact" placeholder="Phone Number or Messenger Name">
-            <input type="number" id="req-qty" min="1" value="1" placeholder="How many bottles?">
-            <button class="checkout-btn" onclick="submitScentRequest()">SEND SCENT REQUEST</button>
+            <p style="font-size:0.72rem; color:#999; margin: 0 0 14px; line-height:1.4;">Out of stock right now. Leave your details to log interest for the next batch.</p>
+            <input type="text" id="req-name" placeholder="Full Name">
+            <input type="text" id="req-contact" placeholder="Phone or Messenger">
+            <input type="number" id="req-qty" min="1" value="1" placeholder="Bottles wanted">
+            <button class="checkout-btn" onclick="submitScentRequest()">SEND REQUEST</button>
             <p onclick="document.getElementById('request-overlay').style.display='none'" style="cursor:pointer; margin-top:15px; font-size:0.65rem; color:#666;">CANCEL</p>
         </div>
     </div>
 
     <div id="cart-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
         <div class="modal">
-            <h3 style="color:var(--amethyst); letter-spacing: 2px; margin-top: 0;">MY COLLECTIONS</h3>
-            <div id="shipping-msg" class="msg-default">COLLECT TOTAL OF 3 BOTTLES FOR FREE SHIPPING</div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <h3 style="color:var(--amethyst); letter-spacing: 2px; margin: 0;">YOUR BAG</h3>
+                <button type="button" id="clear-bag-btn" class="link-action" onclick="clearBag()" style="display:none;">Clear Bag</button>
+            </div>
+            <div id="shipping-msg" class="msg-default">3 BOTTLES = FREE SHIPPING</div>
             <div class="ship-progress-wrap">
-                <div class="ship-progress-label" id="ship-progress-label">0/3 Bottles toward Free Shipping</div>
+                <div class="ship-progress-label" id="ship-progress-label">0/3 Bottles for Free Shipping</div>
                 <div class="ship-progress-track">
                     <div class="ship-progress-fill" id="ship-progress-fill"></div>
                 </div>
@@ -1066,7 +1034,7 @@
 
             <div style="margin-top: 14px; text-align: left;">
                 <input type="text" id="c-name" placeholder="Full Name">
-                <input type="text" id="c-phone" placeholder="Mobile / Contact Number">
+                <input type="text" id="c-phone" placeholder="Mobile Number">
                 <textarea id="c-addr" rows="2" placeholder="Delivery Address (e.g. Bacolod City, Negros Occidental)" oninput="updateCartUI()"></textarea>
             </div>
 
