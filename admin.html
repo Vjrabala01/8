@@ -89,6 +89,7 @@
                     clicks: 0,
                     soldCount: 0,
                     directSoldCount: 0,
+                    testerCount: 0,
                     dateAdded: Date.now()
                 }, { merge: true });
                 alert("✅ Synced: Product is now live!");
@@ -103,6 +104,21 @@
                 await updateDoc(doc(db, "inventory", docId), { qty: increment(val) });
             } catch (e) {
                 alert("Error adjusting stock: " + e.message);
+            }
+        };
+
+        // --- PER-SCENT TESTER ADD / REMOVE ON INVENTORY ---
+        window.adjustTester = async (docId, delta) => {
+            const item = latestInventory.find(p => p._id === docId);
+            const currentTester = Number(item?.testerCount ?? 0);
+            if (currentTester + delta < 0) return;
+
+            try {
+                await updateDoc(doc(db, "inventory", docId), {
+                    testerCount: increment(delta)
+                });
+            } catch (e) {
+                alert("Error updating tester: " + e.message);
             }
         };
 
@@ -238,7 +254,8 @@
                     const p = d.data();
                     const docId = d.id;
                     const scentTitle = p.name || docId;
-                    latestInventory.push({ _id: docId, ...p, name: scentTitle });
+                    const testerCount = Number(p.testerCount ?? 0);
+                    latestInventory.push({ _id: docId, ...p, name: scentTitle, testerCount });
 
                     totalClicks += Number(p.clicks || 0);
                     const low = Number(p.qty) <= 5 ? 'style="color:#e67e22; font-weight:bold;"' : '';
@@ -246,6 +263,9 @@
                     const directTotal = Number(p.directSoldCount ?? 0);
                     const safeDocId = escapeJsStr(docId);
                     const safeTitle = escapeJsStr(scentTitle);
+
+                    const testerPillClass = testerCount > 0 ? "tester-pill active-tester" : "tester-pill no-tester";
+                    const testerLabel = testerCount > 0 ? `Tester: ${testerCount}` : "No Tester";
 
                     list.innerHTML += `
                         <tr>
@@ -259,6 +279,15 @@
                                     <button class="qty-btn" onclick="adjustStock('${safeDocId}', -1)">-</button>
                                     <span>${p.qty}</span>
                                     <button class="qty-btn" onclick="adjustStock('${safeDocId}', 1)">+</button>
+                                </div>
+                            </td>
+                            <td>
+                                <div class="tester-cell">
+                                    <span class="${testerPillClass}">${testerLabel}</span>
+                                    <div class="tester-btns">
+                                        <button type="button" class="tester-mini-btn" title="Remove tester" onclick="adjustTester('${safeDocId}', -1)" ${testerCount <= 0 ? 'disabled' : ''}>−</button>
+                                        <button type="button" class="tester-mini-btn add" title="Add tester" onclick="adjustTester('${safeDocId}', 1)">+ Tester</button>
+                                    </div>
                                 </div>
                             </td>
                             <td>
@@ -345,11 +374,21 @@
         .btn-main:active { transform: scale(0.98); }
 
         .table-container { width: 100%; overflow-x: auto; }
-        table { width: 100%; border-collapse: collapse; min-width: 560px; font-size: 0.8rem; }
+        table { width: 100%; border-collapse: collapse; min-width: 650px; font-size: 0.8rem; }
         th, td { text-align: left; padding: 10px; border-bottom: 1px solid #222; vertical-align: middle; }
         .table-img { width: 35px; height: 35px; border-radius: 5px; object-fit: cover; }
         .qty-control { display: flex; align-items: center; gap: 8px; }
         .qty-btn { background: #333; border: none; color: white; width: 24px; height: 24px; border-radius: 4px; cursor: pointer; }
+
+        .tester-cell { display: flex; flex-direction: column; gap: 5px; }
+        .tester-pill { display: inline-block; width: fit-content; padding: 2px 7px; border-radius: 999px; font-size: 0.68rem; font-weight: bold; }
+        .tester-pill.active-tester { background: rgba(46, 204, 113, 0.16); color: #2ecc71; border: 1px solid rgba(46, 204, 113, 0.45); }
+        .tester-pill.no-tester { background: #1c1c1c; color: #888; border: 1px solid #2e2e2e; }
+        .tester-btns { display: flex; align-items: center; gap: 5px; }
+        .tester-mini-btn { background: #262626; color: #ddd; border: 1px solid #3c3c3c; padding: 3px 7px; border-radius: 5px; font-size: 0.68rem; font-weight: bold; cursor: pointer; white-space: nowrap; }
+        .tester-mini-btn.add { background: rgba(155, 89, 178, 0.18); color: #e2b8f5; border-color: rgba(155, 89, 178, 0.5); }
+        .tester-mini-btn.add:hover { background: var(--amethyst); color: #fff; }
+        .tester-mini-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 
         .sold-pill { display: inline-block; background: rgba(155, 89, 178, 0.2); color: #d29be6; border: 1px solid rgba(155, 89, 178, 0.45); padding: 2px 7px; border-radius: 999px; font-weight: bold; font-size: 0.72rem; }
         .sale-breakdown { display: block; color: #999; font-size: 0.68rem; margin-top: 2px; }
@@ -453,7 +492,7 @@
             <div class="table-container">
                 <table>
                     <thead>
-                        <tr><th>Img</th><th>Scent</th><th>Qty</th><th>Sold</th><th>Hits</th><th>Action</th></tr>
+                        <tr><th>Img</th><th>Scent</th><th>Qty</th><th>Tester</th><th>Sold</th><th>Hits</th><th>Action</th></tr>
                     </thead>
                     <tbody id="product-list"></tbody>
                 </table>
