@@ -409,6 +409,48 @@
         };
 
         // --- ORDERS LOGIC ---
+        function formatOrderItems(items) {
+            if (!Array.isArray(items) || items.length === 0) {
+                return `<span style="color:#777;">No item details</span>`;
+            }
+            return items.map(it => {
+                const label = escapeHtml(it.name || it.scent || it.title || "Scent");
+                const count = Number(it.qty ?? it.quantity ?? 1);
+                return `<div style="font-size:0.75rem; color:#ddd;">${label} <strong style="color:var(--amethyst);">×${count}</strong></div>`;
+            }).join("");
+        }
+
+        window.creditAffiliateFromOrder = async (rawCode, defaultBottles = 1) => {
+            const code = String(rawCode || '').trim().toUpperCase();
+            if (!code || code === "DIRECT") return;
+
+            const bottlesInput = prompt(`Credit bottles sold to affiliate "${code}":`, String(Math.max(1, Number(defaultBottles) || 1)));
+            if (bottlesInput === null) return;
+            const bottles = Number(bottlesInput);
+            if (!Number.isInteger(bottles) || bottles <= 0) {
+                return alert("Enter a whole number of bottles (1 or more).");
+            }
+
+            const commInput = prompt(`Add commission earned (₱) for "${code}" (enter 0 to skip):`, "0");
+            if (commInput === null) return;
+            const comm = Number(commInput);
+            if (Number.isNaN(comm) || comm < 0) {
+                return alert("Enter a valid commission amount (0 or more).");
+            }
+
+            try {
+                await setDoc(doc(db, "affiliate_stats", code), {
+                    code,
+                    bottlesSold: increment(bottles),
+                    commissionEarned: increment(comm),
+                    updatedAt: Date.now()
+                }, { merge: true });
+                alert(`Credited ${bottles} bottle(s) and ₱${comm.toLocaleString()} to ${code}.`);
+            } catch (e) {
+                alert("Failed to credit affiliate: " + e.message);
+            }
+        };
+
         window.updateOrderStatus = async (id, status) => {
             const updateData = { status };
             if (status === "Shipped") {
@@ -498,21 +540,47 @@
                 const oList = document.getElementById('order-list');
                 oList.innerHTML = "";
                 let rev = 0;
+
                 snap.forEach(d => {
                     const o = d.data();
-                    if (o.status === "Delivered") rev += Number(o.totalAmount);
+                    const statusStr = String(o.status || "Pending");
+                    const totalAmt = Number(o.totalAmount || 0);
+                    if (statusStr === "Delivered") rev += totalAmt;
+
+                    const rawRef = String(o.affiliateCode || o.refCode || o.ref || "").trim().toUpperCase();
+                    const hasAffiliate = rawRef.length > 0;
+                    const affiliateDisplay = hasAffiliate ? rawRef : "DIRECT";
+
+                    const totalBottlesInOrder = Array.isArray(o.items)
+                        ? o.items.reduce((sum, it) => sum + Number(it.qty ?? it.quantity ?? 1), 0)
+                        : 1;
+
+                    const contactLine = o.phone || o.contact ? `<div style="font-size:0.7rem; color:#999;">${escapeHtml(o.phone || o.contact)}</div>` : "";
+                    const addrLine = o.address ? `<div style="font-size:0.7rem; color:#888; max-width:210px;">${escapeHtml(o.address)}</div>` : "";
+                    const safeOrderId = escapeJsStr(d.id);
+                    const safeRefJs = escapeJsStr(rawRef);
+
                     oList.innerHTML += `
                         <tr>
-                            <td>#${d.id.slice(-5).toUpperCase()}</td>
-                            <td>${o.customerName}</td>
-                            <td>₱${o.totalAmount}</td>
-                            <td><span class="status-pill ${o.status.toLowerCase()}">${o.status}</span></td>
+                            <td>#${escapeHtml(d.id.slice(-5).toUpperCase())}</td>
                             <td>
-                                <select class="status-select" onchange="updateOrderStatus('${d.id}', this.value)">
-                                    <option value="Pending" ${o.status==='Pending'?'selected':''}>Pending</option>
-                                    <option value="Packing" ${o.status==='Packing'?'selected':''}>Packing</option>
-                                    <option value="Shipped" ${o.status==='Shipped'?'selected':''}>Shipped</option>
-                                    <option value="Delivered" ${o.status==='Delivered'?'selected':''}>Delivered</option>
+                                <div style="font-weight:bold; color:#fff;">${escapeHtml(o.customerName || "Customer")}</div>
+                                ${contactLine}
+                                ${addrLine}
+                            </td>
+                            <td>${formatOrderItems(o.items)}</td>
+                            <td>
+                                <span class="gender-tag" style="color:${hasAffiliate ? '#ffb84d' : '#888'}; font-size:0.72rem;">${escapeHtml(affiliateDisplay)}</span>
+                                ${hasAffiliate ? `<div style="margin-top:4px;"><button type="button" class="tester-mini-btn add" onclick="creditAffiliateFromOrder('${safeRefJs}', ${Math.max(1, totalBottlesInOrder)})">+ Credit</button></div>` : ""}
+                            </td>
+                            <td>₱${totalAmt.toLocaleString()}</td>
+                            <td><span class="status-pill ${escapeHtml(statusStr.toLowerCase())}">${escapeHtml(statusStr)}</span></td>
+                            <td>
+                                <select class="status-select" onchange="updateOrderStatus('${safeOrderId}', this.value)">
+                                    <option value="Pending" ${statusStr==='Pending'?'selected':''}>Pending</option>
+                                    <option value="Packing" ${statusStr==='Packing'?'selected':''}>Packing</option>
+                                    <option value="Shipped" ${statusStr==='Shipped'?'selected':''}>Shipped</option>
+                                    <option value="Delivered" ${statusStr==='Delivered'?'selected':''}>Delivered</option>
                                 </select>
                             </td>
                         </tr>`;
@@ -745,7 +813,15 @@
             <div class="table-container">
                 <table>
                     <thead>
-                        <tr><th>ID</th><th>Customer</th><th>Total</th><th>Status</th><th>Action</th></tr>
+                        <tr>
+                            <th>ID</th>
+                            <th>Customer & Address</th>
+                            <th>Items</th>
+                            <th>Affiliate</th>
+                            <th>Total</th>
+                            <th>Status</th>
+                            <th>Action</th>
+                        </tr>
                     </thead>
                     <tbody id="order-list"></tbody>
                 </table>
