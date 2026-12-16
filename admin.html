@@ -170,24 +170,31 @@
             const topStat = document.getElementById('top-seller-name');
 
             const ranked = [...items]
-                .map(p => ({
-                    ...p,
-                    totalSold: Number(p.soldCount ?? 0),
-                    directSold: Number(p.directSoldCount ?? 0)
-                }))
-                .sort((a, b) => b.totalSold - a.totalSold || (b.clicks || 0) - (a.clicks || 0));
+                .map(p => {
+                    const soldTotal = Number(p.soldCount ?? 0);
+                    const directSold = Number(p.directSoldCount ?? 0);
+                    const testers = Number(p.testerCount ?? 0);
+                    const totalDemand = soldTotal + testers;
+                    return {
+                        ...p,
+                        soldTotal,
+                        directSold,
+                        testers,
+                        totalDemand
+                    };
+                })
+                .sort((a, b) => b.totalDemand - a.totalDemand || b.soldTotal - a.soldTotal || (b.clicks || 0) - (a.clicks || 0));
 
-            if (ranked.length === 0 || ranked[0].totalSold === 0) {
-                topStat.innerText = ranked.length > 0 ? `${ranked[0].name} (0 sold)` : "None yet";
-                container.innerHTML = `<div class="empty-note">No sales logged yet. Use <strong>+ Sale</strong> on any scent to track direct sales and build your best-seller ranking.</div>`;
+            if (ranked.length === 0 || ranked[0].totalDemand === 0) {
+                topStat.innerText = ranked.length > 0 ? `${ranked[0].name} (0)` : "None yet";
+                container.innerHTML = `<div class="empty-note">No sales or testers logged yet. Use <strong>+ Sale</strong> or <strong>+ Tester</strong> on any scent to see demand and what to order.</div>`;
                 return;
             }
 
-            topStat.innerText = `${ranked[0].name} (${ranked[0].totalSold} sold)`;
+            topStat.innerText = `${ranked[0].name} (${ranked[0].totalDemand} total)`;
 
             container.innerHTML = ranked.map((p, idx) => {
                 const rankClass = idx === 0 ? "rank-1" : idx === 1 ? "rank-2" : idx === 2 ? "rank-3" : "rank-other";
-                const webSold = Math.max(0, p.totalSold - p.directSold);
                 return `
                     <div class="bestseller-row">
                         <div class="bestseller-left">
@@ -199,8 +206,8 @@
                             </div>
                         </div>
                         <div class="bestseller-right">
-                            <div class="sold-total">${p.totalSold} sold</div>
-                            <small class="sale-breakdown">Direct: ${p.directSold} • Web: ${webSold}</small>
+                            <div class="sold-total">${p.totalDemand} total (${p.soldTotal} sold + ${p.testers} tester)</div>
+                            <small class="sale-breakdown">Direct: ${p.directSold} • Tester: ${p.testers}</small>
                         </div>
                     </div>
                 `;
@@ -261,6 +268,7 @@
                     const low = Number(p.qty) <= 5 ? 'style="color:#e67e22; font-weight:bold;"' : '';
                     const soldTotal = Number(p.soldCount ?? 0);
                     const directTotal = Number(p.directSoldCount ?? 0);
+                    const totalDemand = soldTotal + testerCount;
                     const safeDocId = escapeJsStr(docId);
                     const safeTitle = escapeJsStr(scentTitle);
 
@@ -291,8 +299,8 @@
                                 </div>
                             </td>
                             <td>
-                                <div class="sold-pill">${soldTotal} sold</div>
-                                <small class="sale-breakdown">Direct: ${directTotal}</small>
+                                <div class="sold-pill">${totalDemand} total</div>
+                                <small class="sale-breakdown">Sold: ${soldTotal} (Dir: ${directTotal}) • Tst: ${testerCount}</small>
                             </td>
                             <td>${p.clicks || 0}</td>
                             <td class="action-cell">
@@ -484,7 +492,7 @@
         </div>
 
         <div class="card">
-            <h3>Best Sellers (Direct + Website Sales)</h3>
+            <h3>Best Sellers & Order Demand (Sold + Testers)</h3>
             <div id="best-sellers-list"></div>
         </div>
 
@@ -492,7 +500,7 @@
             <div class="table-container">
                 <table>
                     <thead>
-                        <tr><th>Img</th><th>Scent</th><th>Qty</th><th>Tester</th><th>Sold</th><th>Hits</th><th>Action</th></tr>
+                        <tr><th>Img</th><th>Scent</th><th>Qty</th><th>Tester</th><th>Total Out</th><th>Hits</th><th>Action</th></tr>
                     </thead>
                     <tbody id="product-list"></tbody>
                 </table>
