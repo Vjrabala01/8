@@ -11,6 +11,16 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <link rel="apple-touch-icon" href="/8/icon.png">
 
+    <style>
+        body {
+            background: #050505;
+            color: #ffffff;
+            font-family: system-ui, -apple-system, sans-serif;
+            margin: 0;
+            padding: 16px;
+        }
+    </style>
+
     <script>
         (function escapeMessengerBrowser() {
             const ua = navigator.userAgent || "";
@@ -74,6 +84,14 @@
         const BEST_SELLER_MIN_SOLD = 20;
         const BEST_SELLER_LIMIT_PER_GENDER = 5;
 
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
         function isStandaloneApp() {
             return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
         }
@@ -121,7 +139,8 @@
                 deferredInstallPrompt = null;
                 return;
             }
-            document.getElementById('install-help-overlay').style.display = 'flex';
+            const helpOverlay = document.getElementById('install-help-overlay');
+            if (helpOverlay) helpOverlay.style.display = 'flex';
         };
 
         function persistBag() {
@@ -176,6 +195,7 @@
 
         window.notify = (msg) => {
             const toast = document.getElementById('toast');
+            if (!toast) return;
             toast.innerText = msg;
             toast.classList.add('show');
             setTimeout(() => toast.classList.remove('show'), 3000);
@@ -245,7 +265,7 @@
             const banner = document.getElementById('promo-strip');
             const modalOverlay = document.getElementById('promo-popup-overlay');
             if (!snap.exists()) {
-                banner.style.display = 'none';
+                if (banner) banner.style.display = 'none';
                 return;
             }
             const promo = snap.data();
@@ -253,25 +273,31 @@
 
             const isExpired = promo.endTime && new Date(promo.endTime).getTime() < Date.now();
             if (!promo.active || isExpired) {
-                banner.style.display = 'none';
+                if (banner) banner.style.display = 'none';
                 return;
             }
 
             let stripParts = [];
             if (promo.discount) stripParts.push(`FLASH PROMO: ${promo.discount}% OFF SELECTED SCENTS`);
             if (promo.localQuick) stripParts.push(`FAST NEGROS DELIVERY AVAILABLE`);
-            if (stripParts.length > 0) {
-                banner.innerText = stripParts.join("  •  ");
-                banner.style.display = 'block';
-            } else {
-                banner.style.display = 'none';
+            if (banner) {
+                if (stripParts.length > 0) {
+                    banner.innerText = stripParts.join("  •  ");
+                    banner.style.display = 'block';
+                } else {
+                    banner.style.display = 'none';
+                }
             }
 
-            if (promo.promoImg && !sessionStorage.getItem('nyxen_promo_seen')) {
-                document.getElementById('promo-popup-img').src = promo.promoImg;
-                document.getElementById('promo-popup-text').innerText = promo.discount
-                    ? `Enjoy ${promo.discount}% off selected fragrances while promotional stock lasts.`
-                    : `Limited bottles are currently available.`;
+            if (promo.promoImg && modalOverlay && !sessionStorage.getItem('nyxen_promo_seen')) {
+                const popupImg = document.getElementById('promo-popup-img');
+                const popupText = document.getElementById('promo-popup-text');
+                if (popupImg) popupImg.src = promo.promoImg;
+                if (popupText) {
+                    popupText.innerText = promo.discount
+                        ? `Enjoy ${promo.discount}% off selected fragrances while promotional stock lasts.`
+                        : `Limited bottles are currently available.`;
+                }
                 modalOverlay.style.display = 'flex';
                 sessionStorage.setItem('nyxen_promo_seen', '1');
             }
@@ -345,12 +371,12 @@
                     ${isBestSeller ? `<div class="bestseller-badge"><span class="star-icon">★</span> BEST SELLER</div>` : ''}
                     <div class="price-label">₱${p.price}</div>
                     <div class="portrait-box">
-                        <img src="${p.img}" alt="${p.name}" id="${imgDomId}" loading="lazy">
+                        <img src="${escapeHtml(p.img)}" alt="${escapeHtml(p.name)}" id="${imgDomId}" loading="lazy">
                     </div>
                     <div class="info">
                         <div>
-                            <div class="gender-pill">${p.gender || 'SIGNATURE'} • ${escapeHtml(quickTag)}</div>
-                            <h3>${p.name}</h3>
+                            <div class="gender-pill">${escapeHtml(p.gender || 'SIGNATURE')} • ${escapeHtml(quickTag)}</div>
+                            <h3>${escapeHtml(p.name)}</h3>
                             ${p.notes ? `<div class="scent-notes" title="${escapeHtml(p.notes)}">${escapeHtml(p.notes)}</div>` : ''}
                             <div class="meta-row">
                                 ${getRatingSummaryHtml(reviews)}
@@ -389,6 +415,7 @@
 
         window.renderProducts = () => {
             const grid = document.getElementById('product-grid');
+            if (!grid) return;
             const searchQuery = (document.getElementById('search-input')?.value || '').trim().toLowerCase();
             const sortBy = document.getElementById('sort-select')?.value || 'featured';
             const onlyInStock = sortBy === 'instock';
@@ -461,6 +488,13 @@
                 .join('');
         };
 
+        window.addToBag = (docId, name, price, img) => {
+            window.bag.push({ id: docId, name, price: Number(price || 199), img });
+            persistBag();
+            updateCartUI();
+            window.notify(`${name} added to bag.`);
+        };
+
         window.setRating = (val) => {
             selectedRating = val;
             document.querySelectorAll('.star-pick').forEach(btn => {
@@ -495,27 +529,22 @@
             }).join('');
         }
 
-        function escapeHtml(str) {
-            return String(str)
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;');
-        }
-
         window.openFeedbackModal = (docId, scentName) => {
             activeFeedbackScent = { docId, name: scentName };
-            document.getElementById('fb-scent-title').innerText = scentName;
-            document.getElementById('fb-comment').value = '';
+            const titleEl = document.getElementById('fb-scent-title');
+            const commentEl = document.getElementById('fb-comment');
+            const overlayEl = document.getElementById('feedback-overlay');
+            if (titleEl) titleEl.innerText = scentName;
+            if (commentEl) commentEl.value = '';
             setRating(5);
             renderFeedbackModalList();
-            document.getElementById('feedback-overlay').style.display = 'flex';
+            if (overlayEl) overlayEl.style.display = 'flex';
         };
 
         window.submitScentFeedback = async () => {
             if (!activeFeedbackScent) return;
-            const reviewerName = document.getElementById('fb-name').value.trim();
-            const comment = document.getElementById('fb-comment').value.trim();
+            const reviewerName = document.getElementById('fb-name')?.value.trim() || '';
+            const comment = document.getElementById('fb-comment')?.value.trim() || '';
 
             if (!reviewerName || !comment) {
                 return window.notify("Please enter your name and review before submitting.");
@@ -530,7 +559,8 @@
                     comment,
                     date: Date.now()
                 });
-                document.getElementById('fb-comment').value = '';
+                const commentEl = document.getElementById('fb-comment');
+                if (commentEl) commentEl.value = '';
                 window.notify("Thank you. Your review has been published.");
             } catch (e) {
                 console.error("Feedback submit error:", e);
@@ -540,16 +570,19 @@
 
         window.openRequestModal = (docId, scentName) => {
             activeRequestScent = { docId, name: scentName };
-            document.getElementById('req-scent-title').innerText = scentName;
-            document.getElementById('req-qty').value = "1";
-            document.getElementById('request-overlay').style.display = 'flex';
+            const titleEl = document.getElementById('req-scent-title');
+            const qtyEl = document.getElementById('req-qty');
+            const overlayEl = document.getElementById('request-overlay');
+            if (titleEl) titleEl.innerText = scentName;
+            if (qtyEl) qtyEl.value = "1";
+            if (overlayEl) overlayEl.style.display = 'flex';
         };
 
         window.submitScentRequest = async () => {
             if (!activeRequestScent) return;
-            const customerName = document.getElementById('req-name').value.trim();
-            const contact = document.getElementById('req-contact').value.trim();
-            const bottles = Math.max(1, Number(document.getElementById('req-qty').value) || 1);
+            const customerName = document.getElementById('req-name')?.value.trim() || '';
+            const contact = document.getElementById('req-contact')?.value.trim() || '';
+            const bottles = Math.max(1, Number(document.getElementById('req-qty')?.value) || 1);
 
             if (!customerName || !contact) {
                 return window.notify("Please provide your name and contact details.");
@@ -570,7 +603,8 @@
                     requestCount: increment(bottles)
                 }).catch(() => {});
 
-                document.getElementById('request-overlay').style.display = 'none';
+                const overlayEl = document.getElementById('request-overlay');
+                if (overlayEl) overlayEl.style.display = 'none';
                 window.notify(`Restock request recorded for ${activeRequestScent.name}.`);
 
                 const msg = `NYXEN RESTOCK REQUEST\n\nScent: ${activeRequestScent.name}\nBottles: ${bottles}\nName: ${customerName}\nContact: ${contact}`;
@@ -732,15 +766,20 @@
             }
 
             if (totalCount === 0) {
-                itemsEl.innerHTML = `<p style="color:#666; text-align:center; margin:12px 0;">Your bag is empty.</p>`;
-                itemsTotalEl.innerText = `ITEMS: ₱0`;
+                if (itemsEl) itemsEl.innerHTML = `<p style="color:#666; text-align:center; margin:12px 0;">Your bag is empty.</p>`;
+                if (itemsTotalEl) itemsTotalEl.innerText = `ITEMS: ₱0`;
                 if (finalTotalEl) finalTotalEl.innerText = `TOTAL: ₱0`;
                 if (shipUiEl) shipUiEl.style.display = 'none';
                 if (shipMsgEl) shipMsgEl.innerText = 'Add 3 bottles to unlock free shipping.';
                 return;
             }
 
-            itemsTotalEl.innerText = `ITEMS: ₱${subtotal.toLocaleString()}`;
+            if (itemsEl) {
+                itemsEl.innerHTML = window.bag
+                    .map(i => `<div>${escapeHtml(i.name)} — ₱${Number(i.price || 0)}</div>`)
+                    .join('');
+            }
+            if (itemsTotalEl) itemsTotalEl.innerText = `ITEMS: ₱${subtotal.toLocaleString()}`;
             if (finalTotalEl) finalTotalEl.innerText = `TOTAL: ₱${grandTotal.toLocaleString()}`;
             if (shipUiEl) shipUiEl.style.display = 'flex';
             if (shipCostEl) shipCostEl.innerText = `₱${ship.fee}`;
@@ -759,5 +798,19 @@
     </script>
 </head>
 <body>
+    <div id="promo-strip" style="display:none;"></div>
+    <div>Bag: <span id="bag-count">0</span></div>
+    <div id="active-affiliate-badge" style="display:none;"></div>
+    <div id="product-grid"></div>
+    <div id="cart-items"></div>
+    <div id="items-total-ui">ITEMS: ₱0</div>
+    <div id="ship-ui" style="display:none;"><span id="ship-cost">₱0</span> <span id="ship-loc"></span></div>
+    <div id="final-total-ui">TOTAL: ₱0</div>
+    <div id="shipping-msg"></div>
+    <input id="c-name" placeholder="Name" oninput="saveBuyerDetails()">
+    <input id="c-phone" placeholder="Phone" oninput="saveBuyerDetails()">
+    <input id="c-addr" placeholder="Address" oninput="saveBuyerDetails()">
+    <button type="button" onclick="submitOrder()">Submit Order</button>
+    <div id="toast"></div>
 </body>
 </html>
