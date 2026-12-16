@@ -72,6 +72,16 @@
         const BEST_SELLER_MIN_SOLD = 20;
         const BEST_SELLER_LIMIT_PER_GENDER = 5;
 
+        function isStandaloneApp() {
+            return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+        }
+
+        function showAppBanner() {
+            const banner = document.getElementById('app-download-banner');
+            if (!banner || isStandaloneApp()) return;
+            banner.style.display = 'flex';
+        }
+
         window.openInDefaultBrowser = () => {
             const ua = navigator.userAgent || "";
             const url = window.location.href;
@@ -81,17 +91,20 @@
                 return;
             }
             window.open(url, "_blank", "noopener,noreferrer");
-            window.notify("Tap the menu or Share icon to open in Safari/Browser.");
+            window.notify("Select the menu or Share option to open in your default browser.");
         };
 
         window.addEventListener('beforeinstallprompt', (e) => {
             e.preventDefault();
             deferredInstallPrompt = e;
+            showAppBanner();
         });
 
         window.addEventListener('appinstalled', () => {
             deferredInstallPrompt = null;
-            window.notify("NYXEN app installed.");
+            const banner = document.getElementById('app-download-banner');
+            if (banner) banner.style.display = 'none';
+            window.notify("NYXEN app has been installed on your device.");
         });
 
         window.installWebApp = async () => {
@@ -100,6 +113,8 @@
                 const choice = await deferredInstallPrompt.userChoice;
                 if (choice && choice.outcome === 'accepted') {
                     window.notify("Installing NYXEN app...");
+                } else {
+                    window.notify("App installation was canceled.");
                 }
                 deferredInstallPrompt = null;
                 return;
@@ -171,6 +186,7 @@
             if (searchEl) searchEl.value = '';
             if (sortEl) sortEl.value = 'featured';
             renderProducts();
+            window.notify("Filters have been reset.");
         };
 
         onSnapshot(collection(db, "inventory"), (snap) => {
@@ -229,8 +245,8 @@
             }
 
             let stripParts = [];
-            if (promo.discount) stripParts.push(`🔥 FLASH PROMO: ${promo.discount}% OFF SELECTED SCENTS`);
-            if (promo.localQuick) stripParts.push(`🚚 FAST NEGROS DELIVERY AVAILABLE`);
+            if (promo.discount) stripParts.push(`FLASH PROMO: ${promo.discount}% OFF SELECTED SCENTS`);
+            if (promo.localQuick) stripParts.push(`FAST NEGROS DELIVERY AVAILABLE`);
             if (stripParts.length > 0) {
                 banner.innerText = stripParts.join("  •  ");
                 banner.style.display = 'block';
@@ -241,8 +257,8 @@
             if (promo.promoImg && !sessionStorage.getItem('nyxen_promo_seen')) {
                 document.getElementById('promo-popup-img').src = promo.promoImg;
                 document.getElementById('promo-popup-text').innerText = promo.discount
-                    ? `Enjoy ${promo.discount}% OFF before the offer ends!`
-                    : `Limited Bottles Available`;
+                    ? `Enjoy ${promo.discount}% off selected fragrances while promotional stock lasts.`
+                    : `Limited bottles are currently available.`;
                 modalOverlay.style.display = 'flex';
                 sessionStorage.setItem('nyxen_promo_seen', '1');
             }
@@ -307,7 +323,7 @@
             const safeName = p.name.replace(/'/g, "\\'");
             const safeImg = (p.img || '').replace(/'/g, "\\'");
             const imgDomId = `img-${p._id.replace(/[^a-zA-Z0-9]/g, '')}`;
-            const totalSoldLabel = `🔥 ${p.soldCount.toLocaleString()} sold`;
+            const totalSoldLabel = `${p.soldCount.toLocaleString()} sold`;
             const reviews = getScentReviews(p);
             const quickTag = getQuickTag(p);
 
@@ -446,7 +462,7 @@
             const reviews = feedbackByScent[activeFeedbackScent.docId] || feedbackByScent[activeFeedbackScent.name] || [];
 
             if (reviews.length === 0) {
-                listEl.innerHTML = `<p class="fb-empty">No reviews yet. Share how this scent wears.</p>`;
+                listEl.innerHTML = `<p class="fb-empty">No reviews yet. Be the first to share your impression.</p>`;
                 return;
             }
 
@@ -489,7 +505,7 @@
             const comment = document.getElementById('fb-comment').value.trim();
 
             if (!reviewerName || !comment) {
-                return window.notify("Enter your name and short review.");
+                return window.notify("Please enter your name and review before submitting.");
             }
 
             try {
@@ -502,9 +518,9 @@
                     date: Date.now()
                 });
                 document.getElementById('fb-comment').value = '';
-                window.notify("Review posted.");
+                window.notify("Thank you. Your review has been published.");
             } catch (e) {
-                window.notify("Could not post review.");
+                window.notify("Unable to publish your review right now. Please try again.");
             }
         };
 
@@ -522,7 +538,7 @@
             const bottles = Math.max(1, Number(document.getElementById('req-qty').value) || 1);
 
             if (!customerName || !contact) {
-                return window.notify("Enter your name and contact details.");
+                return window.notify("Please provide your name and contact details.");
             }
 
             try {
@@ -541,14 +557,14 @@
                 }).catch(() => {});
 
                 document.getElementById('request-overlay').style.display = 'none';
-                window.notify(`Restock request saved for ${activeRequestScent.name}.`);
+                window.notify(`Restock request recorded for ${activeRequestScent.name}.`);
 
                 const msg = `NYXEN RESTOCK REQUEST\n\nScent: ${activeRequestScent.name}\nBottles: ${bottles}\nName: ${customerName}\nContact: ${contact}`;
-                if (confirm("Request saved! Open Messenger to send a copy right now?")) {
+                if (confirm("Your restock request has been recorded. Would you like to send a copy via Messenger?")) {
                     window.location.href = `https://m.me/296084720263105?text=${encodeURIComponent(msg)}`;
                 }
             } catch (e) {
-                window.notify("Could not send request.");
+                window.notify("Unable to submit your restock request. Please try again.");
             }
         };
 
@@ -561,9 +577,9 @@
         };
 
         function buildOrderSummaryText(orderID = '') {
-            const name = document.getElementById('c-name')?.value.trim() || 'Not set';
-            const phone = document.getElementById('c-phone')?.value.trim() || 'Not set';
-            const addr = document.getElementById('c-addr')?.value.trim() || 'Not set';
+            const name = document.getElementById('c-name')?.value.trim() || 'Not specified';
+            const phone = document.getElementById('c-phone')?.value.trim() || 'Not specified';
+            const addr = document.getElementById('c-addr')?.value.trim() || 'Not specified';
             const itemsTotal = window.bag.reduce((s, i) => s + Number(i.price || 0), 0);
             const shipDetails = calculateShipping(addr);
             const finalTotal = itemsTotal + (window.bag.length > 0 ? shipDetails.fee : 0);
@@ -579,7 +595,7 @@
 
         window.copyOrderSummary = async () => {
             if (!window.bag || window.bag.length === 0) {
-                return window.notify("Your bag is empty.");
+                return window.notify("Your shopping bag is currently empty.");
             }
             const summary = buildOrderSummaryText();
             try {
@@ -593,9 +609,9 @@
                     document.execCommand('copy');
                     ta.remove();
                 }
-                window.notify("Order summary copied.");
+                window.notify("Order summary copied to clipboard.");
             } catch (e) {
-                window.notify("Copy failed in this browser.");
+                window.notify("Unable to copy order summary in this browser.");
             }
         };
 
@@ -603,7 +619,7 @@
             window.bag = [];
             persistBag();
             updateCartUI();
-            window.notify("Bag cleared.");
+            window.notify("Your shopping bag has been cleared.");
         };
 
         window.updateCartUI = () => {
@@ -694,7 +710,7 @@
             const availableQty = Number(product?.qty ?? 0);
             const alreadyInBag = window.bag.filter(item => item.docId === docId || item.name === name).length;
             if (availableQty <= 0 || alreadyInBag >= availableQty) {
-                return window.notify(`No more stock available for ${name}.`);
+                return window.notify(`No additional stock is available for ${name}.`);
             }
             window.bag.push({ docId, name, price });
             persistBag();
@@ -707,10 +723,10 @@
             const alreadyInBag = window.bag.filter(item => item.docId === docId || item.name === name).length;
 
             if (availableQty <= 0) {
-                return window.notify("Currently out of stock.");
+                return window.notify(`${name} is currently out of stock.`);
             }
             if (alreadyInBag >= availableQty) {
-                return window.notify(`Only ${availableQty} left in stock.`);
+                return window.notify(`Only ${availableQty} bottle${availableQty > 1 ? 's' : ''} of ${name} available.`);
             }
 
             const imgId = `img-${docId.replace(/[^a-zA-Z0-9]/g, '')}`;
@@ -751,7 +767,7 @@
                 await updateDoc(doc(db, "inventory", docId), { clicks: increment(1) });
             } catch (e) {}
 
-            window.notify(`${name} added to bag.`);
+            window.notify(`${name} has been added to your bag.`);
             if (btn) {
                 btn.innerText = "ADDED ✓";
                 setTimeout(() => {
@@ -771,7 +787,7 @@
             const phone = document.getElementById('c-phone').value.trim();
             const addr = document.getElementById('c-addr').value.trim();
             if (!name || !phone || !addr || window.bag.length === 0) {
-                return window.notify("Please complete all order fields.");
+                return window.notify("Please complete your contact details, address, and bag before checkout.");
             }
 
             saveBuyerDetails();
@@ -813,13 +829,14 @@
                 updateCartUI();
                 window.location.href = `https://m.me/296084720263105?text=${encodeURIComponent(msg)}`;
             } catch (e) {
-                window.notify("Order could not be submitted.");
+                window.notify("Unable to submit your order right now. Please try again.");
             }
         };
 
         window.addEventListener("DOMContentLoaded", () => {
             loadPersistedState();
             updateCartUI();
+            showAppBanner();
         });
     </script>
 
@@ -829,6 +846,13 @@
         body { background: var(--bg); color: #fff; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; margin: 0; padding: 0 0 90px; user-select: none; overflow-x: hidden; }
         
         .promo-strip { display: none; background: linear-gradient(90deg, #6c3483, #9b59b2, #6c3483); color: #fff; text-align: center; font-size: 0.65rem; font-weight: 700; letter-spacing: 1.5px; padding: 8px 12px; text-transform: uppercase; }
+
+        .app-banner { display: none; align-items: center; justify-content: space-between; gap: 10px; background: #140d1b; border-bottom: 1px solid rgba(155, 89, 178, 0.4); padding: 9px 14px; font-size: 0.7rem; }
+        .app-banner-copy { display: flex; flex-direction: column; gap: 2px; text-align: left; }
+        .app-banner-title { font-weight: 800; color: #fff; letter-spacing: 0.6px; font-size: 0.7rem; }
+        .app-banner-sub { color: #c7b2d4; font-size: 0.6rem; }
+        .app-install-btn { background: var(--amethyst); color: #fff; border: none; border-radius: 7px; padding: 8px 12px; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.8px; cursor: pointer; flex-shrink: 0; }
+        .app-install-btn:hover { background: #ad6bc6; }
 
         .browser-bar { display: none; align-items: center; justify-content: space-between; gap: 10px; background: #181022; border-bottom: 1px solid rgba(155, 89, 178, 0.45); padding: 9px 14px; font-size: 0.68rem; }
         .browser-bar-text { color: #e8daf2; font-weight: 600; text-align: left; }
@@ -1015,8 +1039,15 @@
 </head>
 <body>
     <div id="toast">Ready</div>
+    <div id="app-download-banner" class="app-banner">
+        <div class="app-banner-copy">
+            <span class="app-banner-title">GET THE NYXEN APP</span>
+            <span class="app-banner-sub">Install NYXEN on your device for faster access</span>
+        </div>
+        <button type="button" class="app-install-btn" onclick="installWebApp()">DOWNLOAD APP</button>
+    </div>
     <div id="external-browser-bar" class="browser-bar">
-        <span class="browser-bar-text">Opened in Messenger — switch to browser for best experience</span>
+        <span class="browser-bar-text">Opened in Messenger — switch to your browser for full functionality</span>
         <button type="button" class="browser-open-btn" onclick="openInDefaultBrowser()">OPEN BROWSER</button>
     </div>
     <div id="promo-strip" class="promo-strip"></div>
@@ -1055,16 +1086,16 @@
 
     <div id="install-help-overlay" class="overlay" onclick="if(event.target===this) this.style.display='none'">
         <div class="modal">
-            <div style="font-size:0.62rem; color:var(--amethyst); letter-spacing:2px; font-weight:bold; text-transform:uppercase;">INSTALL GUIDE</div>
-            <h3 style="color:#fff; letter-spacing: 1px; margin: 6px 0 8px;">SAVE TO PHONE</h3>
+            <div style="font-size:0.62rem; color:var(--amethyst); letter-spacing:2px; font-weight:bold; text-transform:uppercase;">APP INSTALLATION</div>
+            <h3 style="color:#fff; letter-spacing: 1px; margin: 6px 0 8px;">ADD TO HOME SCREEN</h3>
             <div class="faq-list">
                 <div class="faq-card">
-                    <div class="faq-q">iPhone / Safari</div>
-                    <p class="faq-a">Tap <strong>Share</strong> then tap <strong>Add to Home Screen</strong>.</p>
+                    <div class="faq-q">iPhone / iPad (Safari)</div>
+                    <p class="faq-a">Tap the <strong>Share</strong> icon in Safari, then select <strong>Add to Home Screen</strong>.</p>
                 </div>
                 <div class="faq-card">
-                    <div class="faq-q">Android / Chrome</div>
-                    <p class="faq-a">Tap the menu (<strong>⋮</strong>) then tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>
+                    <div class="faq-q">Android (Chrome / Browser)</div>
+                    <p class="faq-a">Tap the browser menu (<strong>⋮</strong>) and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>
                 </div>
             </div>
             <p onclick="document.getElementById('install-help-overlay').style.display='none'" style="cursor:pointer; margin-top:14px; font-size:0.65rem; color:#666;">CLOSE</p>
@@ -1078,18 +1109,17 @@
             <div class="faq-list">
                 <div class="faq-card">
                     <div class="faq-q">Formula & Price</div>
-                    <p class="faq-a">30% oil-based fragrances made with France & Germany concentrated oil-based ingredients at ₱199 per bottle.</p>
+                    <p class="faq-a">30% oil-based fragrances formulated with France & Germany concentrated oil-based ingredients at ₱199 per bottle.</p>
                 </div>
                 <div class="faq-card">
                     <div class="faq-q">Shipping Rates</div>
-                    <p class="faq-a">3+ bottles unlock <strong>FREE SHIPPING</strong>. Below 3 bottles: ₱50 in Bacolod City, ₱110 within Negros, and ₱125 outside Negros.</p>
+                    <p class="faq-a">3 or more bottles qualify for <strong>FREE SHIPPING</strong>. Orders under 3 bottles: ₱50 in Bacolod City, ₱110 within Negros, and ₱125 outside Negros.</p>
                 </div>
                 <div class="faq-card">
                     <div class="faq-q">Ordering & Restocks</div>
-                    <p class="faq-a">Checkout via Messenger or copy your order summary from the bag. Tap <strong>REQUEST SCENT</strong> on out-of-stock items for restock updates.</p>
+                    <p class="faq-a">Complete checkout via Messenger or copy your order summary from the bag. Select <strong>REQUEST SCENT</strong> on unavailable scents to log restock interest.</p>
                 </div>
             </div>
-            <button type="button" class="secondary-btn" onclick="document.getElementById('faq-overlay').style.display='none'; installWebApp();">INSTALL / SAVE APP TO HOME SCREEN</button>
             <p onclick="document.getElementById('faq-overlay').style.display='none'" style="cursor:pointer; margin-top:14px; font-size:0.65rem; color:#666;">CLOSE</p>
         </div>
     </div>
@@ -1102,7 +1132,7 @@
             <div id="fb-list" class="fb-list"></div>
 
             <div style="border-top:1px solid #222; padding-top:12px; text-align:left;">
-                <div style="font-size:0.68rem; color:#ccc; font-weight:700; margin-bottom:6px; text-align:center;">Leave a Review</div>
+                <div style="font-size:0.68rem; color:#ccc; font-weight:700; margin-bottom:6px; text-align:center;">Submit a Review</div>
                 <div class="star-row">
                     <button type="button" class="star-pick active" data-val="1" onclick="setRating(1)">★</button>
                     <button type="button" class="star-pick active" data-val="2" onclick="setRating(2)">★</button>
@@ -1111,7 +1141,7 @@
                     <button type="button" class="star-pick active" data-val="5" onclick="setRating(5)">★</button>
                 </div>
                 <input type="text" id="fb-name" placeholder="Your Name">
-                <textarea id="fb-comment" rows="2" placeholder="Share how it smells or lasts..."></textarea>
+                <textarea id="fb-comment" rows="2" placeholder="Share your thoughts on scent profile and longevity..."></textarea>
                 <button type="button" class="checkout-btn" onclick="submitScentFeedback()">POST REVIEW</button>
             </div>
             <p onclick="document.getElementById('feedback-overlay').style.display='none'" style="cursor:pointer; margin-top:14px; font-size:0.65rem; color:#666;">CLOSE</p>
@@ -1130,10 +1160,10 @@
         <div class="modal">
             <div style="font-size:0.65rem; color:var(--amethyst); letter-spacing:2px; font-weight:bold; text-transform:uppercase;">RESTOCK REQUEST</div>
             <h3 id="req-scent-title" style="color:#fff; letter-spacing: 1px; margin: 6px 0 8px; text-transform:uppercase;">SCENT NAME</h3>
-            <p style="font-size:0.72rem; color:#999; margin: 0 0 14px; line-height:1.4;">Out of stock right now. Leave your details to log interest for the next batch.</p>
+            <p style="font-size:0.72rem; color:#999; margin: 0 0 14px; line-height:1.4;">This scent is currently out of stock. Submit your details so we can notify you when restocked.</p>
             <input type="text" id="req-name" placeholder="Full Name">
-            <input type="text" id="req-contact" placeholder="Phone or Messenger">
-            <input type="number" id="req-qty" min="1" value="1" placeholder="Bottles wanted">
+            <input type="text" id="req-contact" placeholder="Mobile Number or Messenger">
+            <input type="number" id="req-qty" min="1" value="1" placeholder="Quantity Needed">
             <button class="checkout-btn" onclick="submitScentRequest()">SEND REQUEST</button>
             <p onclick="document.getElementById('request-overlay').style.display='none'" style="cursor:pointer; margin-top:15px; font-size:0.65rem; color:#666;">CANCEL</p>
         </div>
