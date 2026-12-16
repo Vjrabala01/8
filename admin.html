@@ -313,6 +313,15 @@
             }
         };
 
+        window.disablePromo = async () => {
+            try {
+                await setDoc(doc(db, "settings", "flash-sale"), { active: false }, { merge: true });
+                alert("Promo banner turned off.");
+            } catch (e) {
+                alert("Failed to turn off promo: " + e.message);
+            }
+        };
+
         // --- ORDERS LOGIC ---
         window.updateOrderStatus = async (id, status) => {
             const updateData = { status };
@@ -630,26 +639,21 @@
                 <i class="fa-solid fa-cloud-arrow-up"></i> Upload Banner via Cloudinary
             </button>
             <input type="text" id="promo-img" placeholder="https://res.cloudinary.com/.../banner.jpg">
-            
-            <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                <div>
-                    <label style="font-size: 0.7rem; color: #888;">Sale End Date:</label>
-                    <input type="datetime-local" id="promo-end">
-                </div>
-                <div>
-                    <label style="font-size: 0.7rem; color: #888;">Discount %:</label>
-                    <input type="number" id="promo-perc" placeholder="e.g. 20">
-                </div>
-            </div>
 
-            <div style="margin: 15px 0; display: flex; align-items: center; gap: 10px;">
-                <input type="checkbox" id="promo-local" style="width: auto; margin: 0;">
-                <label style="font-size: 0.85rem; cursor: pointer;" for="promo-local">Enable Negros Delivery Banner</label>
-            </div>
-            
-            <button class="btn-main" onclick="savePromo()">ACTIVATE CAMPAIGN</button>
+            <label style="font-size: 0.7rem; color: #888;">Discount Percentage (%):</label>
+            <input type="number" id="promo-perc" min="0" max="100" placeholder="e.g. 15">
+
+            <label style="font-size: 0.7rem; color: #888;">Promo End Date & Time (Optional):</label>
+            <input type="datetime-local" id="promo-end">
+
+            <label style="display:flex; align-items:center; gap:8px; font-size:0.8rem; color:#ccc; margin-bottom:14px; cursor:pointer;">
+                <input type="checkbox" id="promo-local" style="width:auto; margin:0;">
+                <span>Show Fast Negros Delivery Banner</span>
+            </label>
+
+            <button type="button" class="btn-main" onclick="savePromo()">ACTIVATE CAMPAIGN</button>
+            <button type="button" onclick="disablePromo()" style="background:#1a1a1a; border:1px solid #444; color:#ccc; padding:12px; border-radius:8px; width:100%; font-weight:bold; cursor:pointer; margin-top:8px;">TURN OFF PROMO</button>
         </div>
     </div>
-
 </body>
 </html>
