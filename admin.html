@@ -26,11 +26,20 @@
         const auth = getAuth(app);
 
         let latestInventory = [];
+        let dashboardInitialized = false;
 
         function escapeJsStr(val) {
             return String(val ?? '')
                 .replace(/\\/g, "\\\\")
                 .replace(/'/g, "\\'")
+                .replace(/"/g, "&quot;");
+        }
+
+        function escapeHtml(val) {
+            return String(val ?? '')
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
                 .replace(/"/g, "&quot;");
         }
 
@@ -118,7 +127,10 @@
 
         onAuthStateChanged(auth, (user) => {
             document.getElementById('login-overlay').style.display = user ? 'none' : 'flex';
-            if (user) loadDashboard();
+            if (user && !dashboardInitialized) {
+                dashboardInitialized = true;
+                loadDashboard();
+            }
         });
 
         window.handleLogin = async () => {
@@ -322,6 +334,80 @@
             }
         };
 
+        // --- AFFILIATE STATS LOGIC ---
+        window.saveAffiliateStats = async () => {
+            const rawCode = document.getElementById('aff-code').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+            if (!rawCode) {
+                return alert("Please enter a valid affiliate code (letters or numbers).");
+            }
+
+            const addBottles = Number(document.getElementById('aff-add-bottles').value || 0);
+            const addEarned = Number(document.getElementById('aff-add-earned').value || 0);
+            const addPaid = Number(document.getElementById('aff-add-paid').value || 0);
+            const tier = document.getElementById('aff-tier').value || "Starter";
+
+            if (addBottles < 0 || addEarned < 0 || addPaid < 0) {
+                return alert("Values cannot be negative.");
+            }
+
+            try {
+                await setDoc(doc(db, "affiliate_stats", rawCode), {
+                    code: rawCode,
+                    tier,
+                    bottlesSold: increment(addBottles),
+                    commissionEarned: increment(addEarned),
+                    commissionPaid: increment(addPaid),
+                    updatedAt: Date.now()
+                }, { merge: true });
+
+                alert(`Affiliate stats updated for ${rawCode}.`);
+                document.getElementById('aff-form').reset();
+                document.getElementById('aff-add-bottles').value = "0";
+                document.getElementById('aff-add-earned').value = "0";
+                document.getElementById('aff-add-paid').value = "0";
+            } catch (e) {
+                alert("Failed to update affiliate stats: " + e.message);
+            }
+        };
+
+        window.quickAddAffiliateBottle = async (code, commPerBottle = 0) => {
+            const safeCode = String(code || '').trim().toUpperCase();
+            if (!safeCode) return;
+            const perBottle = Number(commPerBottle) || 0;
+            try {
+                await setDoc(doc(db, "affiliate_stats", safeCode), {
+                    code: safeCode,
+                    bottlesSold: increment(1),
+                    commissionEarned: increment(perBottle),
+                    updatedAt: Date.now()
+                }, { merge: true });
+            } catch (e) {
+                alert("Failed to increment bottle count: " + e.message);
+            }
+        };
+
+        window.recordAffiliatePayout = async (code, currentBalance) => {
+            const safeCode = String(code || '').trim().toUpperCase();
+            if (!safeCode) return;
+            const bal = Math.max(0, Number(currentBalance) || 0);
+            const input = prompt(`Record payout amount (₱) for "${safeCode}":`, String(bal));
+            if (input === null) return;
+            const amt = Number(input);
+            if (Number.isNaN(amt) || amt <= 0) {
+                return alert("Enter a payout amount greater than 0.");
+            }
+            try {
+                await setDoc(doc(db, "affiliate_stats", safeCode), {
+                    code: safeCode,
+                    commissionPaid: increment(amt),
+                    updatedAt: Date.now()
+                }, { merge: true });
+                alert(`Recorded ₱${amt.toLocaleString()} payout for ${safeCode}.`);
+            } catch (e) {
+                alert("Failed to record payout: " + e.message);
+            }
+        };
+
         // --- ORDERS LOGIC ---
         window.updateOrderStatus = async (id, status) => {
             const updateData = { status };
@@ -432,6 +518,42 @@
                         </tr>`;
                 });
                 document.getElementById('total-rev').innerText = "₱" + rev.toLocaleString();
+            });
+
+            onSnapshot(collection(db, "affiliate_stats"), (snap) => {
+                const list = document.getElementById('affiliate-stats-list');
+                if (!list) return;
+                list.innerHTML = "";
+
+                if (snap.empty) {
+                    list.innerHTML = `<tr><td colspan="7" style="color:#888; text-align:center;">No affiliate stats recorded yet. Add a code above to start.</td></tr>`;
+                    return;
+                }
+
+                snap.forEach(d => {
+                    const s = d.data();
+                    const code = (s.code || d.id).toUpperCase();
+                    const tier = s.tier || "Starter";
+                    const bottles = Number(s.bottlesSold ?? 0);
+                    const earned = Number(s.commissionEarned ?? 0);
+                    const paid = Number(s.commissionPaid ?? 0);
+                    const balance = Math.max(0, earned - paid);
+                    const safeCode = escapeJsStr(code);
+
+                    list.innerHTML += `
+                        <tr>
+                            <td><strong style="color:#fff;">${escapeHtml(code)}</strong></td>
+                            <td><span class="gender-tag">${escapeHtml(tier)}</span></td>
+                            <td class="val-sold">${bottles.toLocaleString()}</td>
+                            <td>₱${earned.toLocaleString()}</td>
+                            <td style="color:#aaa;">₱${paid.toLocaleString()}</td>
+                            <td style="font-weight:bold; color:${balance > 0 ? '#ffb84d' : '#2ecc71'};">₱${balance.toLocaleString()}</td>
+                            <td class="action-cell">
+                                <button type="button" class="direct-sale-btn" onclick="quickAddAffiliateBottle('${safeCode}', 0)">+1 Bottle</button>
+                                <button type="button" class="img-edit-btn" onclick="recordAffiliatePayout('${safeCode}', ${balance})">Pay</button>
+                            </td>
+                        </tr>`;
+                });
             });
         }
 
@@ -571,6 +693,7 @@
         <button class="tab-btn active" onclick="showTab('inventory-tab', this)">INVENTORY</button>
         <button class="tab-btn" onclick="showTab('orders-tab', this)">ORDERS</button>
         <button class="tab-btn" onclick="showTab('promo-tab', this)">MARKETING</button>
+        <button class="tab-btn" onclick="showTab('affiliates-tab', this)">AFFILIATES</button>
     </div>
 
     <div id="inventory-tab" class="tab-content">
@@ -653,6 +776,64 @@
 
             <button type="button" class="btn-main" onclick="savePromo()">ACTIVATE CAMPAIGN</button>
             <button type="button" onclick="disablePromo()" style="background:#1a1a1a; border:1px solid #444; color:#ccc; padding:12px; border-radius:8px; width:100%; font-weight:bold; cursor:pointer; margin-top:8px;">TURN OFF PROMO</button>
+        </div>
+    </div>
+
+    <div id="affiliates-tab" class="tab-content" style="display: none;">
+        <div class="card">
+            <h3>Affiliate Code & Commission Manager</h3>
+            <form id="aff-form" onsubmit="event.preventDefault()">
+                <label style="font-size: 0.7rem; color: #888;">Affiliate Code (Uppercase):</label>
+                <input type="text" id="aff-code" placeholder="e.g. MARIA10" style="text-transform:uppercase;">
+
+                <div style="display:flex; gap:10px;">
+                    <div style="flex:1;">
+                        <label style="font-size: 0.7rem; color: #888;">Add Bottles Sold:</label>
+                        <input type="number" id="aff-add-bottles" min="0" value="0" placeholder="0">
+                    </div>
+                    <div style="flex:1;">
+                        <label style="font-size: 0.7rem; color: #888;">Add Commission Earned (₱):</label>
+                        <input type="number" id="aff-add-earned" min="0" step="0.01" value="0" placeholder="0">
+                    </div>
+                </div>
+
+                <div style="display:flex; gap:10px;">
+                    <div style="flex:1;">
+                        <label style="font-size: 0.7rem; color: #888;">Record Payout Paid (₱):</label>
+                        <input type="number" id="aff-add-paid" min="0" step="0.01" value="0" placeholder="0">
+                    </div>
+                    <div style="flex:1;">
+                        <label style="font-size: 0.7rem; color: #888;">Affiliate Tier:</label>
+                        <select id="aff-tier">
+                            <option value="Starter">Starter</option>
+                            <option value="Rising">Rising</option>
+                            <option value="Pro">Pro</option>
+                        </select>
+                    </div>
+                </div>
+
+                <button type="button" class="btn-main" onclick="saveAffiliateStats()">SAVE AFFILIATE STATS</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <h3>Affiliate Performance & Payouts</h3>
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Code</th>
+                            <th>Tier</th>
+                            <th>Bottles Sold</th>
+                            <th>Earned</th>
+                            <th>Paid</th>
+                            <th>Balance Due</th>
+                            <th>Quick Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="affiliate-stats-list"></tbody>
+                </table>
+            </div>
         </div>
     </div>
 </body>
