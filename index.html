@@ -44,8 +44,8 @@
             setTimeout(() => toast.classList.remove('show'), 3000);
         };
 
-        window.setFilter = (gender, btnEl) => {
-            currentFilter = gender;
+        window.setFilter = (filterKey, btnEl) => {
+            currentFilter = filterKey;
             const btns = document.querySelectorAll('.filter-btn');
             btns.forEach(b => b.classList.remove('active'));
             if (btnEl) btnEl.classList.add('active');
@@ -213,6 +213,7 @@
                 const matchesSearch = !searchQuery || p.name.toLowerCase().includes(searchQuery);
                 if (!matchesSearch) return false;
                 if (currentFilter === 'all') return true;
+                if (currentFilter === 'instock') return p.qty > 0;
                 return p.gender && p.gender.toLowerCase() === currentFilter.toLowerCase();
             });
 
@@ -224,11 +225,8 @@
 
                 if (sortBy === 'bestselling') {
                     return b.soldCount - a.soldCount;
-                } else if (sortBy === 'price-low') {
-                    return a.price - b.price || b.soldCount - a.soldCount;
-                } else {
-                    return b.soldCount - a.soldCount;
                 }
+                return b.soldCount - a.soldCount;
             });
 
             grid.innerHTML = "";
@@ -505,8 +503,8 @@
         /* Fly Animation */
         .fly-item { position: fixed; z-index: 9999; border-radius: 50%; object-fit: cover; pointer-events: none; transition: all 0.8s cubic-bezier(0.42, 0, 0.58, 1); border: 2px solid var(--amethyst); }
 
-        .filter-nav { display: flex; justify-content: center; gap: 8px; margin: 20px auto 12px; flex-wrap: wrap; max-width: 540px; }
-        .filter-btn { background: #0e0e0e; border: 1px solid #242424; color: #777; padding: 8px 12px; border-radius: 6px; font-size: 0.58rem; letter-spacing: 1px; cursor: pointer; transition: 0.25s; font-weight: bold; flex: 1; min-width: 88px; max-width: 130px; }
+        .filter-nav { display: flex; justify-content: center; gap: 8px; margin: 20px auto 12px; flex-wrap: wrap; max-width: 640px; }
+        .filter-btn { background: #0e0e0e; border: 1px solid #242424; color: #777; padding: 8px 12px; border-radius: 6px; font-size: 0.58rem; letter-spacing: 1px; cursor: pointer; transition: 0.25s; font-weight: bold; flex: 1; min-width: 92px; max-width: 130px; }
         .filter-btn:hover { border-color: #444; color: #ccc; }
         .filter-btn.active { border-color: var(--amethyst); color: #fff; background: rgba(155, 89, 182, 0.16); box-shadow: 0 0 12px rgba(155, 89, 182, 0.18); }
 
@@ -514,7 +512,7 @@
         .controls-bar { display: flex; gap: 8px; max-width: 540px; margin: 0 auto 6px; }
         .controls-bar input, .controls-bar select { margin-bottom: 0; padding: 9px 12px; font-size: 0.75rem; border-radius: 8px; background: #101010; border: 1px solid #242424; color: #eee; }
         .controls-bar input { flex: 2; }
-        .controls-bar select { flex: 1; min-width: 125px; cursor: pointer; }
+        .controls-bar select { flex: 1; min-width: 130px; cursor: pointer; }
 
         .product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 16px; max-width: 1200px; margin: 0 auto; padding: 15px; }
 
@@ -669,6 +667,7 @@
         <div class="filter-nav">
             <button class="filter-btn active" onclick="setFilter('all', this)">ALL SCENTS</button>
             <button class="filter-btn" onclick="setFilter('bestseller', this)">★ BEST SELLERS</button>
+            <button class="filter-btn" onclick="setFilter('instock', this)">IN STOCK</button>
             <button class="filter-btn" onclick="setFilter('male', this)">MALE</button>
             <button class="filter-btn" onclick="setFilter('female', this)">FEMALE</button>
         </div>
@@ -677,7 +676,6 @@
             <select id="sort-select" onchange="renderProducts()">
                 <option value="featured">Sort: Featured</option>
                 <option value="bestselling">Most Sold</option>
-                <option value="price-low">Price: Low to High</option>
             </select>
         </div>
     </header>
