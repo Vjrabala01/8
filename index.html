@@ -12,6 +12,27 @@
     <link rel="apple-touch-icon" href="/8/icon.png">
 
     <script>
+        (function escapeMessengerBrowser() {
+            const ua = navigator.userAgent || "";
+            const isMessenger = /FBAN|FBAV|Messenger|FB_IAB|FB4A|FBIOS/i.test(ua);
+            if (!isMessenger) return;
+
+            const currentUrl = window.location.href;
+            const isAndroid = /Android/i.test(ua);
+
+            if (isAndroid) {
+                const stripped = currentUrl.replace(/^https?:\/\//i, "");
+                const intentUrl = `intent://${stripped}#Intent;scheme=https;package=com.android.chrome;end`;
+                window.location.replace(intentUrl);
+                return;
+            }
+
+            window.addEventListener("DOMContentLoaded", () => {
+                const bar = document.getElementById("external-browser-bar");
+                if (bar) bar.style.display = "flex";
+            });
+        })();
+
         if ("serviceWorker" in navigator) {
             window.addEventListener("load", () => {
                 navigator.serviceWorker.register("/8/sw.js", { scope: "/8/" }).catch(() => {});
@@ -51,15 +72,21 @@
         const BEST_SELLER_MIN_SOLD = 20;
         const BEST_SELLER_LIMIT_PER_GENDER = 5;
 
-        function showAppBanner() {
-            const banner = document.getElementById('app-download-banner');
-            if (banner) banner.style.display = 'flex';
-        }
+        window.openInDefaultBrowser = () => {
+            const ua = navigator.userAgent || "";
+            const url = window.location.href;
+            if (/Android/i.test(ua)) {
+                const stripped = url.replace(/^https?:\/\//i, "");
+                window.location.href = `intent://${stripped}#Intent;scheme=https;package=com.android.chrome;end`;
+                return;
+            }
+            window.open(url, "_blank", "noopener,noreferrer");
+            window.notify("Tap the menu or Share icon to open in Safari/Browser.");
+        };
 
         window.addEventListener('beforeinstallprompt', (e) => {
             e.preventDefault();
             deferredInstallPrompt = e;
-            showAppBanner();
         });
 
         window.addEventListener('appinstalled', () => {
@@ -67,7 +94,7 @@
             window.notify("NYXEN app installed.");
         });
 
-        window.downloadOrInstallApp = async () => {
+        window.installWebApp = async () => {
             if (deferredInstallPrompt) {
                 deferredInstallPrompt.prompt();
                 const choice = await deferredInstallPrompt.userChoice;
@@ -793,7 +820,6 @@
         window.addEventListener("DOMContentLoaded", () => {
             loadPersistedState();
             updateCartUI();
-            showAppBanner();
         });
     </script>
 
@@ -804,18 +830,14 @@
         
         .promo-strip { display: none; background: linear-gradient(90deg, #6c3483, #9b59b2, #6c3483); color: #fff; text-align: center; font-size: 0.65rem; font-weight: 700; letter-spacing: 1.5px; padding: 8px 12px; text-transform: uppercase; }
 
-        .app-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #140d1b; border-bottom: 1px solid rgba(155, 89, 178, 0.4); padding: 9px 14px; font-size: 0.7rem; }
-        .app-banner-copy { display: flex; flex-direction: column; gap: 2px; text-align: left; }
-        .app-banner-title { font-weight: 800; color: #fff; letter-spacing: 0.6px; font-size: 0.7rem; }
-        .app-banner-sub { color: #c7b2d4; font-size: 0.6rem; }
-        .app-install-btn { background: var(--amethyst); color: #fff; border: none; border-radius: 7px; padding: 8px 12px; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.8px; cursor: pointer; flex-shrink: 0; }
-        .app-install-btn:hover { background: #ad6bc6; }
+        .browser-bar { display: none; align-items: center; justify-content: space-between; gap: 10px; background: #181022; border-bottom: 1px solid rgba(155, 89, 178, 0.45); padding: 9px 14px; font-size: 0.68rem; }
+        .browser-bar-text { color: #e8daf2; font-weight: 600; text-align: left; }
+        .browser-open-btn { background: var(--amethyst); color: #fff; border: none; border-radius: 7px; padding: 7px 11px; font-size: 0.6rem; font-weight: 800; letter-spacing: 0.7px; cursor: pointer; flex-shrink: 0; }
 
         header { text-align: center; padding: 30px 18px 14px; background: radial-gradient(circle at top, #191020 0%, #050505 75%); }
         .logo { font-size: 2.4rem; font-weight: 200; letter-spacing: 8px; margin-bottom: 4px; text-shadow: 0 0 24px rgba(155, 89, 182, 0.45); }
         .tagline { color: var(--amethyst); font-size: 0.62rem; letter-spacing: 2px; text-transform: uppercase; opacity: 0.92; font-weight: 600; }
-        .header-actions { margin-top: 8px; display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; }
-        .info-trigger { background: transparent; border: 1px solid #2b2b2b; color: #b9b9b9; border-radius: 999px; padding: 4px 11px; font-size: 0.56rem; letter-spacing: 1.2px; font-weight: 700; cursor: pointer; transition: 0.2s; }
+        .info-trigger { margin-top: 8px; background: transparent; border: 1px solid #2b2b2b; color: #b9b9b9; border-radius: 999px; padding: 4px 11px; font-size: 0.56rem; letter-spacing: 1.2px; font-weight: 700; cursor: pointer; transition: 0.2s; }
         .info-trigger:hover { border-color: var(--amethyst); color: #fff; }
         
         .fly-item { position: fixed; z-index: 9999; border-radius: 50%; object-fit: cover; pointer-events: none; transition: all 0.8s cubic-bezier(0.42, 0, 0.58, 1); border: 2px solid var(--amethyst); }
@@ -993,20 +1015,16 @@
 </head>
 <body>
     <div id="toast">Ready</div>
-    <div id="app-download-banner" class="app-banner">
-        <div class="app-banner-copy">
-            <span class="app-banner-title">NYXEN APP</span>
-            <span id="app-banner-sub" class="app-banner-sub">Tap Download App to install NYXEN on your phone</span>
-        </div>
-        <button type="button" class="app-install-btn" onclick="downloadOrInstallApp()">DOWNLOAD APP</button>
+    <div id="external-browser-bar" class="browser-bar">
+        <span class="browser-bar-text">Opened in Messenger — switch to browser for best experience</span>
+        <button type="button" class="browser-open-btn" onclick="openInDefaultBrowser()">OPEN BROWSER</button>
     </div>
     <div id="promo-strip" class="promo-strip"></div>
     
     <header>
         <div class="logo">NYXEN</div>
         <div class="tagline">30% Oil-Based • France & Germany Concentrated Oils</div>
-        <div class="header-actions">
-            <button type="button" class="info-trigger" onclick="downloadOrInstallApp()">DOWNLOAD APP</button>
+        <div>
             <button type="button" class="info-trigger" onclick="document.getElementById('faq-overlay').style.display='flex'">SHIPPING & FAQS</button>
         </div>
         <div class="filter-nav">
@@ -1071,6 +1089,7 @@
                     <p class="faq-a">Checkout via Messenger or copy your order summary from the bag. Tap <strong>REQUEST SCENT</strong> on out-of-stock items for restock updates.</p>
                 </div>
             </div>
+            <button type="button" class="secondary-btn" onclick="document.getElementById('faq-overlay').style.display='none'; installWebApp();">INSTALL / SAVE APP TO HOME SCREEN</button>
             <p onclick="document.getElementById('faq-overlay').style.display='none'" style="cursor:pointer; margin-top:14px; font-size:0.65rem; color:#666;">CLOSE</p>
         </div>
     </div>
