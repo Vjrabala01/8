@@ -171,25 +171,25 @@
 
             const ranked = [...items]
                 .map(p => {
-                    const soldTotal = Number(p.soldCount ?? 0);
+                    const soldStock = Number(p.soldCount ?? 0);
                     const testers = Number(p.testerCount ?? 0);
-                    const totalMoved = soldTotal + testers;
+                    const demandScore = soldStock + testers;
                     return {
                         ...p,
-                        soldTotal,
+                        soldStock,
                         testers,
-                        totalMoved
+                        demandScore
                     };
                 })
-                .sort((a, b) => b.totalMoved - a.totalMoved || b.soldTotal - a.soldTotal || (b.clicks || 0) - (a.clicks || 0));
+                .sort((a, b) => b.demandScore - a.demandScore || b.soldStock - a.soldStock || (b.clicks || 0) - (a.clicks || 0));
 
-            if (ranked.length === 0 || ranked[0].totalMoved === 0) {
+            if (ranked.length === 0 || ranked[0].demandScore === 0) {
                 topStat.innerText = ranked.length > 0 ? `${ranked[0].name} (0)` : "None yet";
-                container.innerHTML = `<div class="empty-note">No sales or testers logged yet. Use <strong>+ Sale</strong> or <strong>+ Tester</strong> on any scent to see what to order.</div>`;
+                container.innerHTML = `<div class="empty-note">No sold stock or testers logged yet. Use <strong>+ Sale</strong> or <strong>+ Tester</strong> on any scent to see what to order.</div>`;
                 return;
             }
 
-            topStat.innerText = `${ranked[0].name} (${ranked[0].totalMoved} moved)`;
+            topStat.innerText = `${ranked[0].name} (${ranked[0].soldStock} sold)`;
 
             container.innerHTML = ranked.map((p, idx) => {
                 const rankClass = idx === 0 ? "rank-1" : idx === 1 ? "rank-2" : idx === 2 ? "rank-3" : "rank-other";
@@ -204,8 +204,8 @@
                             </div>
                         </div>
                         <div class="bestseller-right">
-                            <div class="sold-total">${p.totalMoved} moved</div>
-                            <small class="sale-breakdown">Sold: ${p.soldTotal} • <span class="tester-highlight">Tester: ${p.testers}</span></small>
+                            <div class="sold-stock-line">Sold Stock: ${p.soldStock}</div>
+                            <div class="tester-stock-line">Tester: ${p.testers}</div>
                         </div>
                     </div>
                 `;
@@ -394,7 +394,6 @@
         .tester-mini-btn.add { background: rgba(243, 156, 18, 0.16); color: #ffc870; border-color: rgba(243, 156, 18, 0.55); }
         .tester-mini-btn.add:hover { background: var(--tester-amber); color: #050505; }
         .tester-mini-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-        .tester-highlight { color: #ffb84d; font-weight: bold; }
 
         .sold-pill { display: inline-block; background: rgba(155, 89, 178, 0.2); color: #d29be6; border: 1px solid rgba(155, 89, 178, 0.45); padding: 2px 7px; border-radius: 999px; font-weight: bold; font-size: 0.72rem; }
         .sale-breakdown { display: block; color: #999; font-size: 0.68rem; margin-top: 2px; }
@@ -416,7 +415,8 @@
         .bestseller-row:last-child { margin-bottom: 0; }
         .bestseller-left { display: flex; align-items: center; gap: 10px; }
         .bestseller-right { text-align: right; }
-        .sold-total { font-weight: bold; color: #2ecc71; font-size: 0.85rem; }
+        .sold-stock-line { font-weight: bold; color: #2ecc71; font-size: 0.85rem; }
+        .tester-stock-line { font-weight: bold; color: #ffb84d; font-size: 0.75rem; margin-top: 2px; }
 
         .rank-badge { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; font-size: 0.72rem; font-weight: bold; flex-shrink: 0; }
         .rank-1 { background: #f1c40f; color: #050505; }
