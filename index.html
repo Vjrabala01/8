@@ -63,7 +63,7 @@
                     name: data.name || d.id,
                     soldCount: Number(data.soldCount ?? 0),
                     qty: Number(data.qty ?? 0),
-                    price: Number(data.price ?? 0)
+                    price: Number(data.price ?? 199)
                 });
             });
             renderProducts();
@@ -225,9 +225,7 @@
                 if (sortBy === 'bestselling') {
                     return b.soldCount - a.soldCount;
                 } else if (sortBy === 'price-low') {
-                    return a.price - b.price;
-                } else if (sortBy === 'price-high') {
-                    return b.price - a.price;
+                    return a.price - b.price || b.soldCount - a.soldCount;
                 } else {
                     return b.soldCount - a.soldCount;
                 }
@@ -632,7 +630,7 @@
         .cart-btn { position: fixed; bottom: 20px; right: 20px; background: var(--amethyst); padding: 14px 20px; border-radius: 50px; border: none; color: #fff; font-weight: bold; z-index: 1000; cursor: pointer; box-shadow: 0 8px 25px rgba(155, 89, 182, 0.45); font-size: 0.8rem; transition: transform 0.3s; }
         
         .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.9); backdrop-filter: blur(8px); display: none; align-items: center; justify-content: center; z-index: 2000; padding: 12px; }
-        .modal { background: #111; padding: 24px 20px; border-radius: 15px; border: 1px solid rgba(155, 89, 182, 0.35); width: 100%; max-width: 400px; text-align: center; max-height: 90vh; overflow-y: auto; }
+        .modal { background: #111; padding: 24px 20px; border-radius: 15px; border: 1px solid rgba(155, 89, 178, 0.35); width: 100%; max-width: 400px; text-align: center; max-height: 90vh; overflow-y: auto; }
         
         .checkout-btn { background: var(--amethyst); color: #fff; border: none; padding: 15px; width: 100%; border-radius: 10px; font-weight: bold; cursor: pointer; letter-spacing: 1px; margin-top: 10px; font-size: 0.9rem; }
         
@@ -680,7 +678,6 @@
                 <option value="featured">Sort: Featured</option>
                 <option value="bestselling">Most Sold</option>
                 <option value="price-low">Price: Low to High</option>
-                <option value="price-high">Price: High to Low</option>
             </select>
         </div>
     </header>
