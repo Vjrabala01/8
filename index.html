@@ -155,18 +155,7 @@
         function getQuickTag(product) {
             if (product.occasion) return product.occasion;
             if (product.longevity) return product.longevity;
-            return product.soldCount >= BEST_SELLER_MIN_SOLD ? 'Crowd Favorite' : 'Easy Daily Pick';
-        }
-
-        function isEasyDailyPick(product) {
-            const tagText = `${product.occasion} ${product.longevity} ${product.notes}`.toLowerCase();
-            return (
-                product.soldCount >= BEST_SELLER_MIN_SOLD ||
-                tagText.includes('daily') ||
-                tagText.includes('everyday') ||
-                tagText.includes('office') ||
-                tagText.includes('fresh')
-            );
+            return product.soldCount >= BEST_SELLER_MIN_SOLD ? 'Crowd Favorite' : 'Signature';
         }
 
         function matchesSearchText(product, searchQuery) {
@@ -312,7 +301,6 @@
                 if (!matchesSearchText(p, searchQuery)) return false;
                 if (onlyInStock && p.qty <= 0) return false;
                 if (currentFilter === 'all') return true;
-                if (currentFilter === 'daily') return isEasyDailyPick(p);
                 return p.gender && p.gender.toLowerCase() === currentFilter.toLowerCase();
             });
 
@@ -728,17 +716,17 @@
         
         .fly-item { position: fixed; z-index: 9999; border-radius: 50%; object-fit: cover; pointer-events: none; transition: all 0.8s cubic-bezier(0.42, 0, 0.58, 1); border: 2px solid var(--amethyst); }
 
-        .filter-nav { display: flex; justify-content: center; gap: 7px; margin: 16px auto 10px; flex-wrap: wrap; max-width: 600px; }
-        .filter-btn { background: #0e0e0e; border: 1px solid #242424; color: #777; padding: 9px 10px; border-radius: 8px; font-size: 0.58rem; letter-spacing: 0.8px; cursor: pointer; transition: 0.25s; font-weight: bold; flex: 1; min-width: 105px; max-width: 118px; }
+        .filter-nav { display: flex; justify-content: center; gap: 8px; margin: 16px auto 10px; flex-wrap: wrap; max-width: 560px; }
+        .filter-btn { background: #0e0e0e; border: 1px solid #242424; color: #777; padding: 9px 12px; border-radius: 8px; font-size: 0.6rem; letter-spacing: 0.9px; cursor: pointer; transition: 0.25s; font-weight: bold; flex: 1; min-width: 112px; max-width: 136px; }
         .filter-btn:hover { border-color: #444; color: #ccc; }
         .filter-btn.active { border-color: var(--amethyst); color: #fff; background: rgba(155, 89, 178, 0.16); box-shadow: 0 0 12px rgba(155, 89, 178, 0.18); }
 
-        .controls-bar { display: flex; gap: 8px; max-width: 600px; margin: 0 auto 6px; }
+        .controls-bar { display: flex; gap: 8px; max-width: 560px; margin: 0 auto 6px; }
         .controls-bar input, .controls-bar select { margin-bottom: 0; padding: 10px 12px; font-size: 0.78rem; border-radius: 8px; background: #101010; border: 1px solid #242424; color: #eee; }
         .controls-bar input { flex: 2; }
         .controls-bar select { flex: 1; min-width: 145px; cursor: pointer; }
 
-        .status-bar { display: flex; justify-content: space-between; align-items: center; max-width: 600px; margin: 0 auto; padding: 2px 2px 0; font-size: 0.68rem; color: #888; min-height: 22px; }
+        .status-bar { display: flex; justify-content: space-between; align-items: center; max-width: 560px; margin: 0 auto; padding: 2px 2px 0; font-size: 0.68rem; color: #888; min-height: 22px; }
         .reset-btn { display: none; align-items: center; gap: 4px; background: #161616; color: #d7bde2; border: 1px solid #2e2e2e; border-radius: 6px; padding: 4px 9px; font-size: 0.62rem; font-weight: 700; cursor: pointer; }
         .reset-btn:hover { border-color: var(--amethyst); color: #fff; }
 
@@ -912,7 +900,6 @@
         <div class="filter-nav">
             <button class="filter-btn active" onclick="setFilter('all', this)">ALL SCENTS</button>
             <button class="filter-btn" onclick="setFilter('bestseller', this)">★ BEST SELLERS</button>
-            <button class="filter-btn" onclick="setFilter('daily', this)">SAFE DAILY</button>
             <button class="filter-btn" onclick="setFilter('male', this)">MALE</button>
             <button class="filter-btn" onclick="setFilter('female', this)">FEMALE</button>
         </div>
