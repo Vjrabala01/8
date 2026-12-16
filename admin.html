@@ -52,6 +52,51 @@
             });
         };
 
+        // --- CHANGE IMAGE FOR AN EXISTING SCENT ---
+        window.updateProductImage = async (docId, scentName) => {
+            const item = latestInventory.find(p => p._id === docId || p.name === scentName);
+            const currentImg = item?.img || "";
+
+            const useUpload = confirm(
+                `Change photo for "${scentName}"?\n\nClick OK to upload via Cloudinary, or Cancel to enter/paste an image URL.`
+            );
+
+            if (useUpload) {
+                cloudinary.openUploadWidget({
+                    cloudName: 'ddcjkf3ez',
+                    uploadPreset: 'nyxen_upload',
+                    sources: ['local', 'camera', 'url'],
+                    cropping: false,
+                    multiple: false,
+                    showSkipCropButton: false
+                }, async (error, result) => {
+                    if (!error && result && result.event === "success") {
+                        try {
+                            await updateDoc(doc(db, "inventory", docId), {
+                                img: result.info.secure_url
+                            });
+                            alert(`📸 Updated photo for ${scentName}!`);
+                        } catch (e) {
+                            alert("Error updating photo: " + e.message);
+                        }
+                    }
+                });
+                return;
+            }
+
+            const newUrl = prompt(`Enter new image URL for "${scentName}":`, currentImg);
+            if (newUrl === null) return;
+            const trimmedUrl = newUrl.trim();
+            if (!trimmedUrl) return alert("Image URL cannot be empty!");
+
+            try {
+                await updateDoc(doc(db, "inventory", docId), { img: trimmedUrl });
+                alert(`✅ Updated photo URL for ${scentName}!`);
+            } catch (e) {
+                alert("Error updating photo URL: " + e.message);
+            }
+        };
+
         onAuthStateChanged(auth, (user) => {
             document.getElementById('login-overlay').style.display = user ? 'none' : 'flex';
             if (user) loadDashboard();
@@ -303,6 +348,9 @@
                             </td>
                             <td>${p.clicks || 0}</td>
                             <td class="action-cell">
+                                <button type="button" class="img-edit-btn" title="Change scent image" onclick="updateProductImage('${safeDocId}', '${safeTitle}')">
+                                    <i class="fa-solid fa-image"></i> Photo
+                                </button>
                                 <button type="button" class="direct-sale-btn" onclick="recordDirectSale('${safeDocId}', '${safeTitle}')">
                                     <i class="fa-solid fa-tag"></i> + Sale
                                 </button>
@@ -381,7 +429,7 @@
         .btn-main:active { transform: scale(0.98); }
 
         .table-container { width: 100%; overflow-x: auto; }
-        table { width: 100%; border-collapse: collapse; min-width: 650px; font-size: 0.8rem; }
+        table { width: 100%; border-collapse: collapse; min-width: 720px; font-size: 0.8rem; }
         th, td { text-align: left; padding: 10px; border-bottom: 1px solid #222; vertical-align: middle; }
         .table-img { width: 35px; height: 35px; border-radius: 5px; object-fit: cover; }
         .qty-control { display: flex; align-items: center; gap: 8px; }
@@ -401,7 +449,9 @@
         .val-stock { font-weight: bold; color: #e2e8f0; }
         .val-tester { font-weight: bold; color: #ffb84d; }
 
-        .action-cell { display: flex; align-items: center; gap: 8px; }
+        .action-cell { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+        .img-edit-btn { background: rgba(155, 89, 178, 0.16); color: #e2b8f5; border: 1px solid rgba(155, 89, 178, 0.55); padding: 6px 8px; border-radius: 6px; font-size: 0.72rem; font-weight: bold; cursor: pointer; white-space: nowrap; }
+        .img-edit-btn:hover { background: var(--amethyst); color: #fff; }
         .direct-sale-btn { background: #1d2b22; color: #2ecc71; border: 1px solid #2ecc71; padding: 6px 9px; border-radius: 6px; font-size: 0.72rem; font-weight: bold; cursor: pointer; white-space: nowrap; }
         .direct-sale-btn:hover { background: #2ecc71; color: #050505; }
         
