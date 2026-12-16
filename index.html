@@ -513,14 +513,15 @@
                     scentId: activeFeedbackScent.docId,
                     scentName: activeFeedbackScent.name,
                     reviewerName,
-                    rating: selectedRating,
+                    rating: Number(selectedRating) || 5,
                     comment,
                     date: Date.now()
                 });
                 document.getElementById('fb-comment').value = '';
                 window.notify("Thank you. Your review has been published.");
             } catch (e) {
-                window.notify("Unable to publish your review right now. Please try again.");
+                console.error("Feedback submit error:", e);
+                window.notify(`Unable to publish review (${e.code || "error"}).`);
             }
         };
 
@@ -564,7 +565,8 @@
                     window.location.href = `https://m.me/296084720263105?text=${encodeURIComponent(msg)}`;
                 }
             } catch (e) {
-                window.notify("Unable to submit your restock request. Please try again.");
+                console.error("Restock request error:", e);
+                window.notify(`Unable to submit your restock request (${e.code || "error"}).`);
             }
         };
 
@@ -829,7 +831,8 @@
                 updateCartUI();
                 window.location.href = `https://m.me/296084720263105?text=${encodeURIComponent(msg)}`;
             } catch (e) {
-                window.notify("Unable to submit your order right now. Please try again.");
+                console.error("Order submit error:", e);
+                window.notify(`Unable to submit your order right now (${e.code || "error"}).`);
             }
         };
 
