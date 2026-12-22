@@ -1,283 +1,162 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NYXEN | Affiliate Portal</title>
-    <link rel="manifest" href="/8/manifest.json">
-    <meta name="theme-color" content="#9b59b2">
-    <link rel="apple-touch-icon" href="/8/icon.png">
-
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-        import { getFirestore, collection, addDoc, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
-
-        const firebaseConfig = {
-            apiKey: "AIzaSyCXLACoKi11HXdQ47uEL-HnIw_R-T-44vo",
-            authDomain: "nyxen-official-183b6.firebaseapp.com",
-            projectId: "nyxen-official-183b6",
-            storageBucket: "nyxen-official-183b6.firebasestorage.app",
-            messagingSenderId: "180327659657",
-            appId: "1:180327659657:web:24d94b9d94bc349f232e58"
-        };
-
-        const app = initializeApp(firebaseConfig);
-        const db = getFirestore(app);
-
-        const STORE_BASE_URL = "https://vjrabala01.github.io/8/";
-        const TIER_MILESTONES = [
-            { name: "Starter", target: 10 },
-            { name: "Rising", target: 25 },
-            { name: "Pro", target: 50 }
-        ];
-
-        window.notify = (msg) => {
-            const toast = document.getElementById("toast");
-            toast.innerText = msg;
-            toast.classList.add("show");
-            setTimeout(() => toast.classList.remove("show"), 3000);
-        };
-
-        function sanitizeCode(raw) {
-            return String(raw || "")
-                .trim()
-                .toUpperCase()
-                .replace(/[^A-Z0-9_-]/g, "")
-                .slice(0, 20);
-        }
-
-        function getMilestoneInfo(bottlesSold) {
-            const count = Math.max(0, Number(bottlesSold) || 0);
-            let currentTier = "Starter";
-            let nextTarget = TIER_MILESTONES[0].target;
-
-            for (const tier of TIER_MILESTONES) {
-                if (count >= tier.target) {
-                    currentTier = tier.name;
-                }
-            }
-
-            const upcoming = TIER_MILESTONES.find(t => count < t.target);
-            if (upcoming) {
-                nextTarget = upcoming.target;
-            } else {
-                nextTarget = Math.ceil((count + 1) / 25) * 25;
-            }
-
-            const pct = Math.min(100, Math.round((count / nextTarget) * 100));
-            return { currentTier, nextTarget, pct };
-        }
-
-        window.loadAffiliateDashboard = async () => {
-            const codeInput = document.getElementById("lookup-code");
-            const code = sanitizeCode(codeInput.value);
-            codeInput.value = code;
-
-            if (!code) {
-                return window.notify("Please enter your affiliate referral code.");
-            }
-
-            const panel = document.getElementById("dashboard-panel");
-            const linkBox = document.getElementById("generated-link-box");
-
-            try {
-                const snap = await getDoc(doc(db, "affiliate_stats", code));
-                const referralUrl = `${STORE_BASE_URL}?ref=${encodeURIComponent(code)}`;
-                document.getElementById("ref-link-output").innerText = referralUrl;
-                linkBox.style.display = "block";
-
-                if (!snap.exists()) {
-                    panel.style.display = "block";
-                    document.getElementById("stat-code").innerText = code;
-                    document.getElementById("stat-tier").innerText = "Starter (Pending First Stats)";
-                    document.getElementById("stat-bottles").innerText = "0";
-                    document.getElementById("stat-earned").innerText = "₱0";
-                    document.getElementById("stat-paid").innerText = "₱0";
-                    document.getElementById("progress-label").innerText = "0 / 10 bottles to Rising milestone";
-                    document.getElementById("progress-fill").style.width = "0%";
-                    return window.notify("Referral link ready. Stats appear once your first order is logged.");
-                }
-
-                const data = snap.data();
-                const bottlesSold = Number(data.bottlesSold ?? 0);
-                const commissionEarned = Number(data.commissionEarned ?? 0);
-                const commissionPaid = Number(data.commissionPaid ?? 0);
-                const pendingBalance = Math.max(0, commissionEarned - commissionPaid);
-                const milestone = getMilestoneInfo(bottlesSold);
-
-                panel.style.display = "block";
-                document.getElementById("stat-code").innerText = code;
-                document.getElementById("stat-tier").innerText = data.tier || milestone.currentTier;
-                document.getElementById("stat-bottles").innerText = bottlesSold.toLocaleString();
-                document.getElementById("stat-earned").innerText = `₱${commissionEarned.toLocaleString()}`;
-                document.getElementById("stat-paid").innerText = `₱${pendingBalance.toLocaleString()} pending / ₱${commissionPaid.toLocaleString()} paid`;
-                document.getElementById("progress-label").innerText = `${bottlesSold} / ${milestone.nextTarget} bottles to next milestone`;
-                document.getElementById("progress-fill").style.width = `${milestone.pct}%`;
-                window.notify(`Loaded dashboard for ${code}.`);
-            } catch (e) {
-                console.error("Dashboard load error:", e);
-                window.notify(`Unable to load affiliate stats (${e.code || "error"}).`);
-            }
-        };
-
-        window.copyReferralLink = async () => {
-            const urlText = document.getElementById("ref-link-output").innerText.trim();
-            if (!urlText) return;
-            try {
-                if (navigator.clipboard && navigator.clipboard.writeText) {
-                    await navigator.clipboard.writeText(urlText);
-                } else {
-                    const ta = document.createElement("textarea");
-                    ta.value = urlText;
-                    document.body.appendChild(ta);
-                    ta.select();
-                    document.execCommand("copy");
-                    ta.remove();
-                }
-                window.notify("Referral link copied to clipboard.");
-            } catch (e) {
-                window.notify("Unable to copy referral link.");
-            }
-        };
-
-        window.registerAffiliate = async () => {
-            const name = document.getElementById("reg-name").value.trim();
-            const contact = document.getElementById("reg-contact").value.trim();
-            const codeEl = document.getElementById("reg-code");
-            const code = sanitizeCode(codeEl.value);
-            codeEl.value = code;
-
-            if (!name || !contact || !code) {
-                return window.notify("Please enter your name, contact info, and desired referral code.");
-            }
-
-            try {
-                await addDoc(collection(db, "affiliates"), {
-                    name,
-                    contact,
-                    code,
-                    status: "Active",
-                    createdAt: Date.now()
-                });
-
-                document.getElementById("lookup-code").value = code;
-                document.getElementById("ref-link-output").innerText = `${STORE_BASE_URL}?ref=${encodeURIComponent(code)}`;
-                document.getElementById("generated-link-box").style.display = "block";
-                document.getElementById("reg-name").value = "";
-                document.getElementById("reg-contact").value = "";
-                window.notify(`Affiliate code ${code} registered. Copy your referral link below.`);
-            } catch (e) {
-                console.error("Affiliate registration error:", e);
-                window.notify(`Unable to register affiliate code (${e.code || "error"}).`);
-            }
-        };
-    </script>
-
-    <style>
-        :root { --amethyst: #9b59b2; --gold: #f1c40f; --bg: #050505; --card: #121212; --green: #2ecc71; }
-        *, *::before, *::after { box-sizing: border-box; }
-        body { background: var(--bg); color: #fff; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; margin: 0; padding: 0 16px 60px; }
-        header { text-align: center; padding: 28px 12px 16px; background: radial-gradient(circle at top, #191020 0%, #050505 75%); }
-        .logo { font-size: 2.2rem; font-weight: 200; letter-spacing: 8px; margin-bottom: 4px; }
-        .tagline { color: var(--amethyst); font-size: 0.65rem; letter-spacing: 2px; text-transform: uppercase; font-weight: 700; }
-        .back-link { display: inline-block; margin-top: 10px; color: #bbb; font-size: 0.7rem; text-decoration: none; border: 1px solid #2b2b2b; padding: 5px 12px; border-radius: 999px; }
-        .back-link:hover { border-color: var(--amethyst); color: #fff; }
-
-        .container { max-width: 540px; margin: 16px auto 0; display: flex; flex-direction: column; gap: 16px; }
-        .card { background: var(--card); border: 1px solid #222; border-radius: 12px; padding: 18px; }
-        .card h2 { font-size: 0.85rem; letter-spacing: 1.4px; text-transform: uppercase; margin: 0 0 10px; color: #fff; }
-        .card p.desc { font-size: 0.74rem; color: #999; margin: 0 0 12px; line-height: 1.45; }
-
-        input { background: #181818; border: 1px solid #333; color: #fff; width: 100%; padding: 11px 12px; border-radius: 10px; margin-bottom: 10px; outline: none; font-size: 0.85rem; }
-        input:focus { border-color: var(--amethyst); }
-
-        .btn-primary { background: var(--amethyst); color: #fff; border: none; padding: 12px; width: 100%; border-radius: 10px; font-weight: 800; letter-spacing: 1px; font-size: 0.78rem; cursor: pointer; }
-        .btn-secondary { background: #181818; color: #e5d8ec; border: 1px solid #333; padding: 10px; width: 100%; border-radius: 10px; font-weight: 700; letter-spacing: 0.8px; font-size: 0.72rem; cursor: pointer; margin-top: 8px; }
-
-        .link-box { display: none; margin-top: 12px; background: #161616; border: 1px solid rgba(155, 89, 178, 0.45); border-radius: 10px; padding: 12px; }
-        .link-url { font-size: 0.75rem; color: #e8daf2; word-break: break-all; margin-bottom: 8px; font-weight: 600; }
-
-        .dashboard-panel { display: none; margin-top: 14px; border-top: 1px solid #222; padding-top: 14px; }
-        .stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
-        .stat-box { background: #171717; border: 1px solid #262626; border-radius: 10px; padding: 12px; }
-        .stat-label { font-size: 0.62rem; color: #888; text-transform: uppercase; letter-spacing: 0.8px; }
-        .stat-value { font-size: 1rem; font-weight: 800; color: #fff; margin-top: 4px; }
-        .stat-value.gold { color: var(--gold); }
-
-        .progress-label { display: flex; justify-content: space-between; font-size: 0.68rem; color: #bbb; margin-bottom: 6px; font-weight: 600; }
-        .progress-track { width: 100%; height: 8px; background: #1b1b1b; border-radius: 999px; overflow: hidden; border: 1px solid #2c2c2c; }
-        .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--amethyst), var(--green)); transition: width 0.3s ease; }
-
-        #toast { position: fixed; top: -100px; left: 50%; transform: translateX(-50%); background: #111; border: 1px solid var(--amethyst); color: #fff; padding: 10px 20px; border-radius: 50px; z-index: 5000; transition: 0.35s; font-size: 0.75rem; }
-        #toast.show { top: 20px; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>NYXEN | Affiliate Portal</title>
+<link rel="manifest" href="/8/manifest.json">
+<meta name="theme-color" content="#45224a">
+<link rel="apple-touch-icon" href="/8/icon.png">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,500;6..96,700&family=Manrope:wght@400;600;700;800&display=swap');
+:root{--ink:#1c1520;--muted:#6b6270;--line:#e4dfe6;--bg:#fbfafc;--plum:#45224a;--amber:#b7791f}
+*{box-sizing:border-box}
+body{margin:0;padding:0 16px 48px;background:var(--bg);color:var(--ink);font-family:'Manrope',system-ui,sans-serif}
+header,main{max-width:540px;margin:0 auto}
+header{margin-top:14px;padding:24px 20px;background:var(--plum);color:#fff;border-radius:14px}
+.logo,h2{font-family:'Bodoni Moda',Georgia,serif}
+.logo{font-size:2rem;letter-spacing:6px}
+header p{margin:4px 0 14px;font-size:.85rem;color:#e6dbe8}
+header a{color:#fff;font-size:.8rem}
+section{margin-top:14px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px}
+h2{margin:0 0 8px;font-size:1.15rem}
+p,li{font-size:.82rem;line-height:1.55;color:var(--muted)}
+input{width:100%;padding:12px;margin-bottom:8px;font:inherit;font-size:16px;border:1px solid var(--line);border-radius:9px}
+button{width:100%;min-height:44px;margin-top:6px;font:inherit;font-weight:800;font-size:.8rem;border-radius:9px;border:1px solid var(--plum);background:var(--plum);color:#fff;cursor:pointer}
+button.alt{background:#fff;color:var(--plum)}
+button:disabled{opacity:.6}
+#result{display:none;margin-top:14px}
+.url{font-size:.8rem;font-weight:700;word-break:break-all;background:#f3eff5;padding:10px;border-radius:9px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
+.grid div{border:1px solid var(--line);border-radius:9px;padding:10px;font-size:.72rem;color:var(--muted)}
+.grid b{display:block;font-size:1.1rem;color:var(--ink);margin-top:2px}
+.track{height:8px;background:var(--line);border-radius:9px;overflow:hidden}
+.track i{display:block;height:100%;width:0;background:var(--amber)}
+#toast{position:fixed;top:-100px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;background:var(--ink);color:#fff;padding:10px 18px;border-radius:9px;font-size:.8rem;transition:.3s}
+#toast.show{top:14px}
+</style>
 </head>
 <body>
-    <div id="toast">Ready</div>
+<div id="toast" role="status"></div>
+<header>
+  <div class="logo">NYXEN</div>
+  <p>Affiliate Partner Portal</p>
+  <a href="/8/">Back to the store</a>
+</header>
+<main>
+  <section>
+    <h2>How it works</h2>
+    <ol>
+      <li>Register and choose your own referral code.</li>
+      <li>Share your link with friends and customers.</li>
+      <li>Your stats update once referred orders are confirmed.</li>
+    </ol>
+  </section>
 
-    <header>
-        <div class="logo">NYXEN</div>
-        <div class="tagline">Affiliate Partner Portal</div>
-        <a class="back-link" href="/8/">Back to Storefront</a>
-    </header>
-
-    <div class="container">
-        <section class="card">
-            <h2>Commission & Progress Dashboard</h2>
-            <p class="desc">Enter your referral code to generate your shareable link, track bottles sold, and check your earned and paid commissions.</p>
-
-            <input type="text" id="lookup-code" placeholder="Enter Referral Code (e.g. MARIA10)">
-            <button type="button" class="btn-primary" onclick="loadAffiliateDashboard()">VIEW DASHBOARD & LINK</button>
-
-            <div id="generated-link-box" class="link-box">
-                <div class="stat-label">Your Referral Link</div>
-                <div id="ref-link-output" class="link-url"></div>
-                <button type="button" class="btn-secondary" onclick="copyReferralLink()">COPY REFERRAL LINK</button>
-            </div>
-
-            <div id="dashboard-panel" class="dashboard-panel">
-                <div class="stats-grid">
-                    <div class="stat-box">
-                        <div class="stat-label">Code</div>
-                        <div id="stat-code" class="stat-value">-</div>
-                    </div>
-                    <div class="stat-box">
-                        <div class="stat-label">Tier</div>
-                        <div id="stat-tier" class="stat-value">Starter</div>
-                    </div>
-                    <div class="stat-box">
-                        <div class="stat-label">Bottles Sold</div>
-                        <div id="stat-bottles" class="stat-value">0</div>
-                    </div>
-                    <div class="stat-box">
-                        <div class="stat-label">Earned Commission</div>
-                        <div id="stat-earned" class="stat-value gold">₱0</div>
-                    </div>
-                </div>
-
-                <div class="stat-box" style="margin-bottom: 14px;">
-                    <div class="stat-label">Payout Status</div>
-                    <div id="stat-paid" class="stat-value" style="font-size: 0.85rem;">₱0 pending / ₱0 paid</div>
-                </div>
-
-                <div class="progress-label">
-                    <span id="progress-label">0 / 10 bottles to next milestone</span>
-                </div>
-                <div class="progress-track">
-                    <div id="progress-fill" class="progress-fill"></div>
-                </div>
-            </div>
-        </section>
-
-        <section class="card">
-            <h2>Become an Affiliate</h2>
-            <p class="desc">Register your details and choose a referral code. Your commission stats will be updated as referred orders are confirmed.</p>
-
-            <input type="text" id="reg-name" placeholder="Full Name">
-            <input type="text" id="reg-contact" placeholder="Mobile Number or GCash / Messenger">
-            <input type="text" id="reg-code" placeholder="Preferred Code (e.g. MARIA10)">
-            <button type="button" class="btn-secondary" onclick="registerAffiliate()">REGISTER AFFILIATE CODE</button>
-        </section>
+  <section>
+    <h2>My dashboard</h2>
+    <input id="lookup-code" aria-label="Referral code" placeholder="Your referral code (e.g. MARIA10)">
+    <button type="button" id="view-btn">VIEW DASHBOARD</button>
+    <div id="result">
+      <div class="url" id="ref-link"></div>
+      <button type="button" id="copy-btn">COPY LINK</button>
+      <button type="button" class="alt" id="caption-btn">COPY CAPTION + LINK</button>
+      <button type="button" class="alt" id="share-btn">SHARE</button>
+      <div class="grid">
+        <div>Tier<b id="s-tier"></b></div>
+        <div>Bottles sold<b id="s-bottles"></b></div>
+        <div>Total earned<b id="s-earned"></b></div>
+        <div>Paid out<b id="s-paid"></b></div>
+        <div style="grid-column:1/-1">Balance waiting for payout<b id="s-balance"></b></div>
+      </div>
+      <p id="progress-label"></p>
+      <div class="track"><i id="progress-fill"></i></div>
     </div>
+  </section>
+
+  <section>
+    <h2>Become an affiliate</h2>
+    <input id="reg-name" placeholder="Full name" autocomplete="name">
+    <input id="reg-contact" placeholder="Mobile number, GCash or Messenger">
+    <input id="reg-code" placeholder="Preferred code (3 to 20 characters)">
+    <button type="button" id="reg-btn">REGISTER MY CODE</button>
+  </section>
+</main>
+
+<script type="module">
+import{initializeApp}from"https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import{getFirestore,doc,getDoc,setDoc}from"https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+const db=getFirestore(initializeApp({apiKey:"AIzaSyCXLACoKi11HXdQ47uEL-HnIw_R-T-44vo",authDomain:"nyxen-official-183b6.firebaseapp.com",projectId:"nyxen-official-183b6",storageBucket:"nyxen-official-183b6.firebasestorage.app",messagingSenderId:"180327659657",appId:"1:180327659657:web:24d94b9d94bc349f232e58"}));
+
+const STORE="https://vjrabala01.github.io/8/",KEY="nyxen_my_code";
+const TIERS=[{name:"Rising",at:25},{name:"Pro",at:50}];
+const $=id=>document.getElementById(id);
+const clean=v=>String(v||"").trim().toUpperCase().replace(/[^A-Z0-9_-]/g,"").slice(0,20);
+const peso=n=>`₱${n.toLocaleString()}`;
+let link="",timer;
+
+function notify(m){const t=$("toast");t.textContent=m;t.classList.add("show");clearTimeout(timer);timer=setTimeout(()=>t.classList.remove("show"),3000);}
+
+async function load(){
+  const code=clean($("lookup-code").value);
+  $("lookup-code").value=code;
+  if(!code)return notify("Enter your referral code.");
+  $("view-btn").disabled=true;
+  try{
+    const snap=await getDoc(doc(db,"affiliate_stats",code));
+    const d=snap.exists()?snap.data():{};
+    const bottles=Number(d.bottlesSold??0),earned=Number(d.commissionEarned??0),paid=Number(d.commissionPaid??0);
+    const next=TIERS.find(t=>bottles<t.at);
+    link=`${STORE}?ref=${encodeURIComponent(code)}`;
+    $("ref-link").textContent=link;
+    $("s-tier").textContent=d.tier||[...TIERS].reverse().find(t=>bottles>=t.at)?.name||"Starter";
+    $("s-bottles").textContent=bottles.toLocaleString();
+    $("s-earned").textContent=peso(earned);
+    $("s-paid").textContent=peso(paid);
+    $("s-balance").textContent=peso(Math.max(0,earned-paid));
+    $("progress-label").textContent=next?`${next.at-bottles} more bottles to reach ${next.name}`:"You reached the Pro milestone.";
+    $("progress-fill").style.width=next?`${bottles/next.at*100}%`:"100%";
+    $("result").style.display="block";
+    try{localStorage.setItem(KEY,code);}catch(e){}
+    if(!snap.exists())notify("No sales recorded yet for this code.");
+  }catch(e){notify(`Couldn't load stats (${e.code||"error"}).`);}
+  $("view-btn").disabled=false;
+}
+
+async function exists(path,code){
+  try{return (await getDoc(doc(db,path,code))).exists();}
+  catch(e){if(e.code==="permission-denied")return false;throw e;}
+}
+
+async function register(){
+  const name=$("reg-name").value.trim(),contact=$("reg-contact").value.trim(),code=clean($("reg-code").value);
+  $("reg-code").value=code;
+  if(!name||!contact||code.length<3||code==="DIRECT")return notify("Enter your name, contact and a code of 3+ characters.");
+  $("reg-btn").disabled=true;
+  try{
+    if(await exists("affiliate_stats",code)||await exists("affiliates",code)){notify("That code is taken. Try another.");}
+    else{
+      await setDoc(doc(db,"affiliates",code),{name,contact,code,status:"Active",createdAt:Date.now()});
+      $("reg-name").value=$("reg-contact").value=$("reg-code").value="";
+      $("lookup-code").value=code;
+      await load();
+      notify(`${code} is registered. Your link is ready.`);
+      $("result").scrollIntoView({behavior:"smooth"});
+    }
+  }catch(e){notify(e.code==="permission-denied"?"That code may be taken. Try another.":`Couldn't register (${e.code||"error"}).`);}
+  $("reg-btn").disabled=false;
+}
+
+async function copy(text){try{await navigator.clipboard.writeText(text);notify("Copied.");}catch(e){notify("Press and hold the link to copy it.");}}
+
+$("view-btn").onclick=load;
+$("reg-btn").onclick=register;
+$("lookup-code").onkeydown=e=>{if(e.key==="Enter")load();};
+$("copy-btn").onclick=()=>copy(link);
+$("caption-btn").onclick=()=>copy(`Try NYXEN perfume oil, 30% concentration. Order here: ${link}`);
+$("share-btn").onclick=()=>navigator.share?navigator.share({title:"NYXEN",url:link}).catch(()=>{}):copy(link);
+
+try{const saved=localStorage.getItem(KEY);if(saved){$("lookup-code").value=saved;load();}}catch(e){}
+</script>
 </body>
 </html>
