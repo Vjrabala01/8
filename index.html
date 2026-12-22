@@ -1,1 +1,543 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
+<title>NYXEN | 30% Oil-Based Fragrance</title>
+<link rel="manifest" href="/8/manifest.json">
+<meta name="theme-color" content="#45224a">
+<link rel="apple-touch-icon" href="/8/icon.png">
+
+<script>
+// Messenger's in-app browser: open Chrome on Android, show a banner elsewhere
+(function(){
+  const ua=navigator.userAgent||"";
+  if(!/FBAN|FBAV|Messenger|FB_IAB|FB4A|FBIOS/i.test(ua))return;
+  if(/Android/i.test(ua)){window.location.replace(`intent://${location.href.replace(/^https?:\/\//i,"")}#Intent;scheme=https;package=com.android.chrome;end`);return;}
+  window.addEventListener("DOMContentLoaded",()=>{const b=document.getElementById("external-browser-bar");if(b)b.style.display="flex";});
+})();
+if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("/8/sw.js",{scope:"/8/"}).catch(()=>{}));
+</script>
+
+<script type="module">
+/* ===== 1. Firebase ===== */
+import{initializeApp}from"https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import{getFirestore,doc,onSnapshot,collection,addDoc,updateDoc,increment}from"https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+const db=getFirestore(initializeApp({apiKey:"AIzaSyCXLACoKi11HXdQ47uEL-HnIw_R-T-44vo",authDomain:"nyxen-official-183b6.firebaseapp.com",projectId:"nyxen-official-183b6",storageBucket:"nyxen-official-183b6.firebasestorage.app",messagingSenderId:"180327659657",appId:"1:180327659657:web:24d94b9d94bc349f232e58"}));
+
+/* ===== 2. Settings and state ===== */
+const BAG_K="nyxen_bag_v1",BUY_K="nyxen_buyer_v1",AFF_K="nyxen_affiliate_v1",MIN_SOLD=20,TOP_N=5,MESSENGER="https://m.me/296084720263105?text=";
+window.bag=[];window.activeAffiliate="";
+let deferredInstallPrompt=null,currentFilter='all',rawInventory=[],inventoryLoaded=false,feedbackByScent={},activeRequestScent=null,activeFeedbackScent=null,selectedRating=5;
+
+/* ===== 3. Helpers ===== */
+const $=id=>document.getElementById(id);
+window.$=$;
+const setText=(id,v)=>{if($(id))$(id).innerText=v;};
+const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const jsEsc=s=>String(s??'').replace(/&/g,'&amp;').replace(/\\/g,"\\\\").replace(/'/g,"\\'").replace(/"/g,'&quot;');
+window.openModal=id=>{if($(id))$(id).style.display='flex';};
+window.closeModal=id=>{if($(id))$(id).style.display='none';};
+window.notify=m=>{const t=$('toast');if(!t)return;t.innerText=m;t.classList.add('show');clearTimeout(window._tt);window._tt=setTimeout(()=>t.classList.remove('show'),2800);};
+
+/* ===== 4. App install ===== */
+const isStandalone=()=>window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;
+const showAppBanner=()=>{const b=$('app-download-banner');if(b&&!isStandalone())b.style.display='flex';};
+window.openInDefaultBrowser=()=>{const u=location.href;if(/Android/i.test(navigator.userAgent||"")){location.href=`intent://${u.replace(/^https?:\/\//i,"")}#Intent;scheme=https;package=com.android.chrome;end`;return;}window.open(u,"_blank","noopener,noreferrer");notify("Open via browser menu for full access.");};
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstallPrompt=e;showAppBanner();});
+window.addEventListener('appinstalled',()=>{deferredInstallPrompt=null;if($('app-download-banner'))$('app-download-banner').style.display='none';notify("NYXEN app installed.");});
+window.installWebApp=async()=>{
+  if(!deferredInstallPrompt)return openModal('install-help-overlay');
+  deferredInstallPrompt.prompt();
+  const c=await deferredInstallPrompt.userChoice;
+  notify(c?.outcome==='accepted'?"Installing...":"Canceled.");
+  deferredInstallPrompt=null;
+};
+
+/* ===== 5. Saved data ===== */
+const persistBag=()=>{try{localStorage.setItem(BAG_K,JSON.stringify(window.bag));}catch(e){}};
+const normRef=v=>(v||"").trim().toUpperCase().replace(/[^A-Z0-9_-]/g,"");
+function loadState(){
+  try{const b=JSON.parse(localStorage.getItem(BAG_K)||"[]");if(Array.isArray(b))window.bag=b;}catch(e){}
+  try{const s=JSON.parse(localStorage.getItem(BUY_K)||"{}");for(const[k,id]of[['name','c-name'],['phone','c-phone'],['addr','c-addr']])if($(id)&&s?.[k])$(id).value=s[k];}catch(e){}
+  try{const c=normRef(new URLSearchParams(location.search).get("ref"))||normRef(localStorage.getItem(AFF_K));if(c){window.activeAffiliate=c;localStorage.setItem(AFF_K,c);}}catch(e){}
+}
+window.saveBuyerDetails=()=>{try{localStorage.setItem(BUY_K,JSON.stringify({name:$('c-name')?.value||'',phone:$('c-phone')?.value||'',addr:$('c-addr')?.value||''}));}catch(e){}updateCartUI();};
+
+/* ===== 6. Live database ===== */
+onSnapshot(collection(db,"inventory"),snap=>{
+  inventoryLoaded=true;
+  rawInventory=snap.docs.map(d=>{const x=d.data();return{_id:d.id,...x,name:x.name||d.id,img:x.img||x.image||x.photoUrl||'',soldCount:Number(x.soldCount??0),qty:Number(x.qty??0),price:Number(x.price??199),notes:x.notes||x.vibe||'',longevity:x.longevity||'',occasion:x.occasion||''};});
+  renderProducts();updateCartUI();
+},err=>{console.error("Inventory error:",err);inventoryLoaded=true;renderProducts();});
+
+onSnapshot(collection(db,"scent_feedback"),snap=>{
+  const g={};
+  snap.forEach(d=>{const i={id:d.id,...d.data()},k=i.scentId||i.scentName;if(k)(g[k]=g[k]||[]).push(i);});
+  Object.values(g).forEach(a=>a.sort((x,y)=>Number(y.date||0)-Number(x.date||0)));
+  feedbackByScent=g;renderProducts();
+  if(activeFeedbackScent)renderFeedbackModalList();
+},err=>console.error("Feedback error:",err));
+
+onSnapshot(doc(db,"settings","flash-sale"),snap=>{
+  const b=$('promo-strip'),m=$('promo-popup-overlay'),p=snap.exists()?snap.data():null;
+  if(!p||!p.active||(p.endTime&&new Date(p.endTime).getTime()<Date.now())){if(b)b.style.display='none';return;}
+  const parts=[p.discount&&`FLASH PROMO: ${p.discount}% OFF`,p.localQuick&&`FAST NEGROS DELIVERY`].filter(Boolean);
+  if(b){b.innerText=parts.join(" • ");b.style.display=parts.length?'block':'none';}
+  if(p.promoImg&&m&&!sessionStorage.getItem('nyxen_promo_seen')){
+    $('promo-popup-img').src=p.promoImg;
+    setText('promo-popup-text',p.discount?`${p.discount}% off selected scents.`:`Limited bottles available.`);
+    m.style.display='flex';sessionStorage.setItem('nyxen_promo_seen','1');
+  }
+},err=>console.error("Promo error:",err));
+
+/* ===== 7. Products and filters ===== */
+const getReviews=p=>feedbackByScent[p._id]||feedbackByScent[p.name]||[];
+const ratingHtml=r=>!r.length?`<span class="rating-empty">No ratings</span>`:`<span class="rating-pill">★ ${(r.reduce((s,x)=>s+Number(x.rating||5),0)/r.length).toFixed(1)} (${r.length})</span>`;
+const matchQ=(p,q)=>!q||[p.name,p.notes,p.longevity,p.occasion,p.gender].join(' ').toLowerCase().includes(q);
+const topGender=(items,g,q,o)=>items.filter(p=>matchQ(p,q)&&(p.gender||'').toLowerCase()===g&&(!o||p.qty>0)&&p.soldCount>=MIN_SOLD).sort((a,b)=>b.soldCount-a.soldCount).slice(0,TOP_N);
+function bestSet(items,q,o){const m=topGender(items,'male',q,o),w=topGender(items,'female',q,o);return{m,w,ids:new Set([...m,...w].map(p=>p._id))};}
+
+function cardHtml(p,i,best){
+  const out=p.qty<=0,id=jsEsc(p._id),nm=jsEsc(p.name),im=jsEsc(p.img),rev=getReviews(p),low=!out&&p.qty<=5;
+  const photo=p.img?`<img src="${esc(p.img)}" alt="${esc(p.name)}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'img-fallback',textContent:'NO PHOTO'}))">`:`<div class="img-fallback">NO PHOTO</div>`;
+  const action=out?`<button type="button" class="request-btn" onclick="openRequestModal('${id}','${nm}')">REQUEST SCENT</button>`:`<button type="button" class="add-btn" onclick="addToBag('${id}','${nm}',${p.price},'${im}',this)">ADD TO BAG</button>`;
+  return `<div class="product-card ${out?'out':''}" style="animation-delay:${i*0.03}s">
+    <div class="portrait-box">${photo}${best?`<span class="bestseller-badge">BEST SELLER</span>`:''}${low?`<span class="stock-flag">${p.qty} LEFT</span>`:''}</div>
+    <div class="info"><div>
+      <div class="gender-pill">${esc(p.gender||'Signature')} • ${esc(p.occasion||p.longevity||'85ml')}</div>
+      <h3>${esc(p.name)}</h3>${p.notes?`<div class="scent-notes">${esc(p.notes)}</div>`:''}
+      <div class="meta-row">${ratingHtml(rev)}<button type="button" class="feedback-link-btn" onclick="openFeedbackModal('${id}','${nm}')">${rev.length?'REVIEWS':'+ FEEDBACK'}</button></div>
+    </div><div class="card-foot">
+      <div class="price-row"><span class="price-label">₱${p.price}</span><span class="sold-count">${p.soldCount.toLocaleString()} sold</span></div>${action}
+    </div></div></div>`;
+}
+function syncStatus(v,q,s){setText('status-count',`Showing ${v} ${v===1?'scent':'scents'}`);if($('reset-filters-btn'))$('reset-filters-btn').style.display=(currentFilter!=='all'||q||s!=='featured')?'inline-flex':'none';}
+window.renderProducts=()=>{
+  const g=$('product-grid');if(!g)return;
+  if(!inventoryLoaded){g.innerHTML=`<p class="empty-state">Loading fragrances...</p>`;return;}
+  const q=($('search-input')?.value||'').trim().toLowerCase(),s=$('sort-select')?.value||'featured',o=s==='instock',set=bestSet(rawInventory,q,o);
+  if(currentFilter==='bestseller'){
+    syncStatus(set.m.length+set.w.length,q,s);
+    if(!set.m.length&&!set.w.length){g.innerHTML=`<p class="empty-state">No Best Sellers yet (${MIN_SOLD}+ sold required).</p>`;return;}
+    const sec=(t,l,e)=>`<div class="bestseller-section"><div class="bestseller-section-header"><span>${t}</span><small>Top ${TOP_N} • ${MIN_SOLD}+ Sold</small></div><div class="bestseller-subgrid">${l.length?l.map((p,i)=>cardHtml(p,i,true)).join(''):`<p class="empty-gender-note">${e}</p>`}</div></div>`;
+    g.innerHTML=sec("MEN'S BEST SELLERS",set.m,"No men's scents yet.")+sec("WOMEN'S BEST SELLERS",set.w,"No women's scents yet.");return;
+  }
+  const list=rawInventory.filter(p=>matchQ(p,q)&&(!o||p.qty>0)&&(currentFilter==='all'||(p.gender||'').toLowerCase()===currentFilter)).sort((a,b)=>(b.qty>0?1:0)-(a.qty>0?1:0)||b.soldCount-a.soldCount);
+  syncStatus(list.length,q,s);
+  g.innerHTML=list.length?list.map((p,i)=>cardHtml(p,i,set.ids.has(p._id))).join(''):`<p class="empty-state">No scents match your filter.</p>`;
+};
+window.setFilter=(k,el)=>{currentFilter=k;document.querySelectorAll('.filter-btn').forEach(b=>b.classList.toggle('active',b===el));renderProducts();};
+window.resetFilters=()=>{currentFilter='all';document.querySelectorAll('.filter-btn').forEach((b,i)=>b.classList.toggle('active',i===0));$('search-input').value='';$('sort-select').value='featured';renderProducts();notify("Filters reset.");};
+
+/* ===== 8. Reviews and restock requests ===== */
+window.setRating=v=>{selectedRating=v;document.querySelectorAll('.star-pick').forEach(b=>b.classList.toggle('active',Number(b.dataset.val)<=v));};
+function renderFeedbackModalList(){
+  const el=$('fb-list');if(!el||!activeFeedbackScent)return;
+  const r=feedbackByScent[activeFeedbackScent.docId]||feedbackByScent[activeFeedbackScent.name]||[];
+  el.innerHTML=!r.length?`<p class="empty-gender-note">No reviews yet.</p>`:r.map(x=>`<div class="fb-item"><div class="fb-top"><b>${esc(x.reviewerName||'Buyer')}</b><span>${'★'.repeat(Math.max(1,Math.min(5,Number(x.rating||5))))}</span></div><p>${esc(x.comment||'')}</p></div>`).join('');
+}
+window.openFeedbackModal=(id,nm)=>{activeFeedbackScent={docId:id,name:nm};setText('fb-scent-title',nm);$('fb-comment').value='';setRating(5);renderFeedbackModalList();openModal('feedback-overlay');};
+window.submitScentFeedback=async()=>{
+  if(!activeFeedbackScent)return;
+  const n=$('fb-name').value.trim(),c=$('fb-comment').value.trim();
+  if(!n||!c)return notify("Enter your name and review.");
+  try{await addDoc(collection(db,"scent_feedback"),{scentId:activeFeedbackScent.docId,scentName:activeFeedbackScent.name,reviewerName:n,rating:selectedRating,comment:c,date:Date.now()});$('fb-comment').value='';notify("Review published.");}
+  catch(e){notify(`Error: ${e.code||'failed'}`);}
+};
+window.openRequestModal=(id,nm)=>{activeRequestScent={docId:id,name:nm};setText('req-scent-title',nm);$('req-qty').value="1";openModal('request-overlay');};
+window.submitScentRequest=async()=>{
+  if(!activeRequestScent)return;
+  const n=$('req-name').value.trim(),c=$('req-contact').value.trim(),b=Math.max(1,Number($('req-qty').value)||1);
+  if(!n||!c)return notify("Enter your name and contact.");
+  try{
+    await addDoc(collection(db,"scent_requests"),{scentId:activeRequestScent.docId,scentName:activeRequestScent.name,customerName:n,contact:c,bottlesRequested:b,status:"Requested",date:Date.now()});
+    await updateDoc(doc(db,"inventory",activeRequestScent.docId),{requestCount:increment(b)}).catch(()=>{});
+    closeModal('request-overlay');notify("Restock request saved.");
+    if(confirm("Send copy via Messenger?"))location.href=MESSENGER+encodeURIComponent(`NYXEN RESTOCK REQUEST\nScent: ${activeRequestScent.name}\nBottles: ${b}\nName: ${n}\nContact: ${c}`);
+  }catch(e){notify(`Error: ${e.code||'failed'}`);}
+};
+
+/* ===== 9. Bag ===== */
+const subtotal=()=>window.bag.reduce((s,i)=>s+Number(i.price||0),0);
+window.calculateShipping=a=>{if(window.bag.length>=3)return{fee:0,loc:"FREE SHIPPING"};const c=(a||'').toLowerCase();if(c.includes("bacolod"))return{fee:50,loc:"Bacolod City"};if(c.includes("negros"))return{fee:110,loc:"Within Negros"};return{fee:125,loc:"Outside Negros"};};
+window.updateCartUI=()=>{
+  const n=window.bag.length,sub=subtotal(),sh=calculateShipping($('c-addr')?.value),tot=sub+(n?sh.fee:0);
+  setText('bag-count',n);setText('tab-bag-count',n);setText('bar-bag-count',n);setText('bar-bag-total',`₱${sub.toLocaleString()}`);
+  if($('clear-bag-btn'))$('clear-bag-btn').style.display=n?'inline-block':'none';
+  const badge=$('active-affiliate-badge');
+  if(badge){badge.style.display=window.activeAffiliate?'block':'none';badge.innerText=`Referral: ${window.activeAffiliate}`;}
+  for(const id of['ship-progress-fill','bar-ship-fill'])if($(id))$(id).style.width=`${Math.min(100,Math.round(n/3*100))}%`;
+  for(const id of['ship-progress-label','bar-ship-label'])setText(id,n>=3?'3/3 Bottles • Free Shipping':`${n}/3 Bottles for Free Shipping`);
+  const sm=$('shipping-msg'),su=$('ship-ui');
+  setText('items-total-ui',`ITEMS: ₱${sub.toLocaleString()}`);
+  setText('final-total-ui',`TOTAL: ₱${tot.toLocaleString()}`);
+  if(sm){sm.className=!n?'msg-default':n>=3?'msg-green':'msg-orange';sm.innerText=!n?'3 BOTTLES = FREE SHIPPING':n>=3?`FREE SHIPPING UNLOCKED (${n})`:`ADD ${3-n} MORE FOR FREE SHIPPING`;}
+  if(su){su.style.display=n?'block':'none';setText('ship-cost',sh.fee===0?'FREE':`₱${sh.fee}`);setText('ship-loc',sh.loc);}
+  if(!$('cart-items'))return;
+  if(!n){$('cart-items').innerHTML=`<p class="empty-gender-note">Your bag is empty.</p>`;return;}
+  const g={};
+  window.bag.forEach((x,i)=>{const k=x.docId||x.name;(g[k]=g[k]||{...x,count:0,indices:[]}).count++;g[k].indices.push(i);});
+  $('cart-items').innerHTML=Object.values(g).map(x=>`<div class="bag-row"><div><div class="bag-name">${esc(x.name)}</div><small class="bag-unit">₱${x.price} each</small></div><div class="qty-controls"><button type="button" class="qty-btn" onclick="removeFromBag(${x.indices.at(-1)})">−</button><span class="bag-qty">${x.count}</span><button type="button" class="qty-btn" onclick="addMoreFromCart('${jsEsc(x.docId||x.name)}','${jsEsc(x.name)}',${Number(x.price)||0})">+</button></div></div>`).join('');
+};
+const stockOf=(id,nm)=>({av:Number(rawInventory.find(x=>x._id===id||x.name===nm)?.qty??0),inBag:window.bag.filter(x=>x.docId===id||x.name===nm).length});
+const pushItem=(id,nm,pr)=>{window.bag.push({docId:id,name:nm,price:Number(pr)||0});persistBag();updateCartUI();};
+window.addMoreFromCart=(id,nm,pr)=>{const{av,inBag}=stockOf(id,nm);if(inBag>=av)return notify("Max stock reached.");pushItem(id,nm,pr);};
+window.addToBag=(id,nm,pr,im,btn)=>{
+  const{av,inBag}=stockOf(id,nm);
+  if(av<=0)return notify("Out of stock.");
+  if(inBag>=av)return notify(`Only ${av} left.`);
+  pushItem(id,nm,pr);
+  updateDoc(doc(db,"inventory",id),{clicks:increment(1)}).catch(()=>{});
+  notify(`${nm} added.`);
+  if(btn){btn.innerText="ADDED ✓";setTimeout(()=>btn.innerText="ADD TO BAG",900);}
+};
+window.removeFromBag=i=>{window.bag.splice(i,1);persistBag();updateCartUI();};
+window.clearBag=()=>{window.bag=[];persistBag();updateCartUI();notify("Bag cleared.");};
+
+/* ===== 10. Checkout ===== */
+const orderText=(id='')=>{
+  const val=k=>$(k)?.value.trim()||'N/A',t=subtotal(),sh=calculateShipping(val('c-addr'));
+  return `NYXEN ORDER${id?` #${id}`:''}\n\n`+window.bag.map(i=>`• ${i.name} (₱${i.price})`).join('\n')+`\n\nSubtotal: ₱${t}\nShipping: ₱${sh.fee} (${sh.loc})\nTOTAL: ₱${t+(window.bag.length?sh.fee:0)}\nRef: ${window.activeAffiliate||"DIRECT"}\nName: ${val('c-name')}\nPhone: ${val('c-phone')}\nAddress: ${val('c-addr')}`;
+};
+window.copyOrderSummary=async()=>{if(!window.bag.length)return notify("Bag is empty.");try{await navigator.clipboard.writeText(orderText());notify("Order copied.");}catch(e){notify("Copy failed.");}};
+window.submitOrder=async()=>{
+  const n=$('c-name').value.trim(),p=$('c-phone').value.trim(),a=$('c-addr').value.trim();
+  if(!n||!p||!a||!window.bag.length)return notify("Complete details and bag.");
+  saveBuyerDetails();
+  const q={};
+  window.bag.forEach(i=>{const k=i.docId||i.name;q[k]=(q[k]||0)+1;});
+  for(const[id,cnt]of Object.entries(q)){const s=rawInventory.find(x=>x._id===id);if(!s||s.qty<cnt)return notify(`Not enough stock: ${s?.name||id}`);}
+  try{
+    const ref=await addDoc(collection(db,"orders"),{customerName:n,phoneNumber:p,address:a,items:window.bag,totalAmount:subtotal()+calculateShipping(a).fee,affiliateCode:window.activeAffiliate||null,status:"Pending",date:Date.now()});
+    const msg=orderText(ref.id.slice(-5).toUpperCase());
+    await Promise.all(Object.entries(q).map(([id,cnt])=>updateDoc(doc(db,"inventory",id),{soldCount:increment(cnt),qty:increment(-cnt)}).catch(()=>{})));
+    await navigator.clipboard.writeText(msg).catch(()=>{});
+    window.bag=[];persistBag();updateCartUI();
+    location.href=MESSENGER+encodeURIComponent(msg);
+  }catch(e){notify(`Error: ${e.code||'failed'}`);}
+};
+
+/* ===== 11. Start ===== */
+window.addEventListener("DOMContentLoaded",()=>{loadState();renderProducts();updateCartUI();showAppBanner();});
+</script>
+
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,500;6..96,700&family=Manrope:wght@400;600;700;800&display=swap');
+
+/* ===== 1. Colors and base ===== */
+:root{--ink:#1c1520;--muted:#6b6270;--line:#e4dfe6;--surface:#eeebf0;--bg:#fbfafc;--plum:#45224a;--amber:#b7791f;--orange:#c2410c;--green:#15803d;--serif:'Bodoni Moda',Georgia,serif}
+*,*::before,*::after{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:'Manrope',system-ui,sans-serif;margin:0;padding:0 0 100px;overflow-x:hidden}
+button,input,select{font-family:inherit}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.logo,.info h3,.modal-head b,.price-label,.bestseller-section-header span,.hero h1{font-family:var(--serif)}
+
+/* ===== 2. Buttons and inputs ===== */
+.app-install-btn,.browser-open-btn,.header-bag-btn,.cart-btn,.checkout-btn,.add-btn{background:var(--plum);color:#fff;border:1px solid var(--plum);font-weight:800;cursor:pointer}
+.app-install-btn,.browser-open-btn,.add-btn,.request-btn,.cart-btn,.checkout-btn,.secondary-btn{border-radius:9px;min-height:42px}
+.app-install-btn,.browser-open-btn{padding:7px 11px;font-size:.6rem;letter-spacing:.8px}
+.add-btn,.request-btn{width:100%;padding:10px;font-size:.66rem;letter-spacing:1px}
+.request-btn{background:#fff;color:var(--ink);border:1px solid var(--ink);font-weight:800;cursor:pointer}
+.checkout-btn{width:100%;padding:13px;font-size:.8rem;letter-spacing:1px;margin-top:8px}
+.secondary-btn{width:100%;padding:10px;background:#fff;color:var(--ink);border:1px solid var(--line);font-weight:700;cursor:pointer;margin-top:8px;font-size:.72rem}
+.link-action{background:none;border:none;color:var(--muted);font-size:.64rem;text-decoration:underline;cursor:pointer}
+input,.controls-bar select{padding:10px 12px;font-size:16px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink)}
+input{width:100%;margin-bottom:8px}
+
+/* ===== 3. Top banners and header ===== */
+.promo-strip,.app-banner,.browser-bar{display:none;align-items:center;justify-content:space-between;gap:10px;padding:8px 16px;font-size:.68rem;border-bottom:1px solid var(--line)}
+.promo-strip{background:var(--ink);color:#fff;text-align:center;font-weight:700;letter-spacing:1.4px;text-transform:uppercase}
+.app-banner,.browser-bar{background:#fafafa}
+.site-header{position:sticky;top:0;z-index:500;background:rgba(251,250,252,.95);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.header-inner,.toolbar,.product-grid,.bestseller-subgrid,.bottom-bar-inner{max-width:1200px;margin:0 auto}
+.header-inner{padding:14px 16px 0}
+.header-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{font-size:1.75rem;font-weight:700;letter-spacing:5px;line-height:1;color:var(--plum)}
+.tagline{color:var(--muted);font-size:.68rem;font-weight:600;margin-top:4px}
+.header-links{display:flex;gap:6px;align-items:center}
+.info-trigger,.header-bag-btn{border-radius:99px;font-size:.65rem;padding:9px 13px}
+.info-trigger{background:#fff;border:1px solid var(--line);color:var(--ink);font-weight:800;text-decoration:none;cursor:pointer}
+.filter-nav{display:flex;gap:22px;margin-top:12px;overflow-x:auto;scrollbar-width:none}
+.filter-btn{background:none;border:none;border-bottom:2px solid transparent;color:var(--muted);padding:10px 2px;font-size:.7rem;font-weight:800;letter-spacing:1px;cursor:pointer;white-space:nowrap}
+.filter-btn.active{color:var(--plum);border-bottom-color:var(--plum)}
+
+/* ===== 4. Hero and search ===== */
+.hero{max-width:1168px;margin:14px auto 0;padding:26px 22px;background:var(--plum);color:#fff;border-radius:14px}
+.hero h1{font-size:clamp(1.6rem,5vw,2.7rem);font-weight:500;line-height:1.1;margin:0 0 8px}
+.hero p{margin:0;font-size:.85rem;color:#e6dbe8;max-width:46ch;line-height:1.55}
+.oil{height:6px;background:rgba(255,255,255,.18);border-radius:9px;margin-top:18px;max-width:360px}
+.oil i{display:block;width:30%;height:100%;background:#e0a84a;border-radius:9px}
+.toolbar{padding:14px 16px 0}
+.controls-bar{display:flex;gap:8px}
+.controls-bar input{flex:1;min-width:0;margin:0}
+.controls-bar select{width:170px}
+.status-bar{display:flex;justify-content:space-between;align-items:center;padding:10px 0 2px;font-size:.68rem;color:var(--muted);min-height:30px}
+.reset-btn{display:none;background:#fff;color:var(--ink);border:1px solid var(--line);padding:4px 9px;font-size:.62rem;font-weight:800;cursor:pointer}
+
+/* ===== 5. Product grid and cards ===== */
+.product-grid,.bestseller-subgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:20px 16px;padding:10px 16px 18px}
+.bestseller-section{grid-column:1/-1;margin-bottom:18px}
+.bestseller-section-header{display:flex;justify-content:space-between;align-items:center;padding:10px 0;margin-bottom:12px;border-bottom:1.5px solid var(--ink);font-size:.74rem;font-weight:700;letter-spacing:1.3px}
+.bestseller-section-header small{color:var(--muted);font-weight:600}
+.empty-state,.empty-gender-note{grid-column:1/-1;color:var(--muted);font-size:.76rem;text-align:center;padding:24px 14px;border:1px dashed var(--line);margin:0}
+.product-card{display:flex;flex-direction:column;animation:fadeUp .25s ease both}
+@keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+.portrait-box{aspect-ratio:1/1;background:var(--surface);position:relative;overflow:hidden;border-radius:12px}
+.portrait-box img{width:100%;height:100%;object-fit:cover;display:block}
+.img-fallback{height:100%;display:flex;align-items:center;justify-content:center;color:#999;font-size:.68rem;font-weight:800;letter-spacing:1px}
+.bestseller-badge,.stock-flag{position:absolute;top:8px;font-size:.54rem;font-weight:800;letter-spacing:.9px;padding:3px 7px;border-radius:99px;color:#fff}
+.bestseller-badge{left:8px;background:var(--amber)}
+.stock-flag{right:8px;background:var(--ink)}
+.product-card.out .portrait-box::after{content:"OUT OF STOCK";position:absolute;inset:0;background:rgba(255,255,255,.82);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:.74rem;letter-spacing:1.6px}
+.product-card.out img{filter:grayscale(1) opacity(.55)}
+.info{padding-top:10px;display:flex;flex-direction:column;flex:1;justify-content:space-between;gap:10px}
+.gender-pill{font-size:.65rem;color:var(--muted);font-weight:700;text-transform:capitalize}
+.info h3{font-size:1rem;font-weight:700;margin:3px 0 4px;line-height:1.25}
+.scent-notes{font-size:.72rem;color:var(--muted);line-height:1.35;margin-bottom:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.meta-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rating-pill{font-size:.62rem;font-weight:700}
+.rating-empty{font-size:.6rem;color:#999}
+.feedback-link-btn{background:none;border:none;border-bottom:1px solid var(--ink);padding:1px 0;font-size:.56rem;font-weight:800;cursor:pointer}
+.card-foot{display:flex;flex-direction:column;gap:8px}
+.price-row{display:flex;justify-content:space-between;align-items:baseline}
+.price-label{font-size:1.15rem;font-weight:700}
+.sold-count{font-size:.62rem;color:var(--muted);font-weight:700}
+
+/* ===== 6. Bottom bar ===== */
+.bottom-bar{position:fixed;inset:auto 0 0;z-index:1000;background:rgba(251,250,252,.95);backdrop-filter:blur(8px);border-top:1px solid var(--line)}
+.bottom-bar-inner{padding:9px 16px calc(9px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;justify-content:space-between;gap:14px}
+.bar-ship{flex:1;min-width:0}
+.bar-ship-label{font-size:.64rem;font-weight:700;color:var(--muted);margin-bottom:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar-ship-track,.ship-progress-track{height:4px;background:var(--line);overflow:hidden}
+.bar-ship-fill,.ship-progress-fill{height:100%;width:0;background:var(--amber);transition:width .25s}
+.cart-btn{padding:11px 16px;font-size:.72rem;letter-spacing:.8px;flex-shrink:0}
+
+/* ===== 7. Popups, bag and reviews ===== */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;justify-content:center;z-index:2000}
+.modal{background:#fff;width:100%;max-width:520px;padding:20px 18px 24px;border-top:3px solid var(--plum);border-radius:18px 18px 0 0;max-height:88vh;overflow-y:auto}
+.modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.aff-badge{display:none;background:var(--surface);border-left:3px solid var(--ink);padding:7px 10px;font-size:.66rem;font-weight:700;margin-bottom:10px}
+.bag-row{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.bag-name{font-weight:800;font-size:.8rem}
+.bag-unit{color:var(--muted)}
+.bag-qty{font-weight:800;min-width:18px;text-align:center}
+.qty-controls{display:flex;gap:6px}
+.qty-btn{width:36px;height:36px;border-radius:9px;background:#fff;border:1px solid var(--line);font-weight:800;cursor:pointer}
+#shipping-msg{font-size:.66rem;font-weight:800;padding:10px;margin-bottom:10px}
+.msg-orange{background:var(--orange);color:#fff}
+.msg-green{background:var(--green);color:#fff}
+.msg-default{color:var(--muted);border:1px dashed var(--line)}
+.shipping-breakdown{font-size:.72rem;border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+.ship-line{display:flex;justify-content:space-between;margin-bottom:4px}
+.fb-list{display:flex;flex-direction:column;gap:8px;max-height:180px;overflow-y:auto;margin:10px 0}
+.fb-item{background:#fafafa;border:1px solid var(--line);padding:9px 11px}
+.fb-top{display:flex;justify-content:space-between;font-size:.74rem;margin-bottom:4px}
+.star-row{display:flex;gap:6px;margin-bottom:10px}
+.star-pick{background:#fff;border:1px solid var(--line);color:#999;padding:6px 10px;cursor:pointer}
+.star-pick.active{border-color:var(--ink);color:var(--ink);background:var(--surface)}
+#toast{position:fixed;top:-80px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:9px;font-size:.74rem;text-align:center;width:max-content;max-width:90vw;z-index:5000;transition:.3s}
+#toast.show{top:16px}
+
+/* ===== 8. Screen sizes and motion ===== */
+@media(min-width:640px){.overlay{align-items:center}.modal{border:1px solid var(--ink);border-radius:18px}}
+@media(max-width:520px){
+.product-grid,.bestseller-subgrid{grid-template-columns:repeat(2,1fr);gap:16px 12px;padding:10px 12px 18px}
+.controls-bar{flex-direction:column}
+.controls-bar select{width:100%}
+.header-links .info-trigger,.header-bag-btn{padding:8px 10px}
+.hero{margin:12px 12px 0;padding:20px 18px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ===== 9. Installed app only ===== */
+.tabbar{display:none}
+.app body{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px));-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}
+.app .site-header{background:var(--plum);border:0;padding-top:env(safe-area-inset-top,0px)}
+.app .logo,.app .tagline{color:#fff}
+.app .tagline,.app .header-links,.app .hero,.app .app-banner,.app .browser-bar{display:none}
+.app .header-inner{padding-bottom:12px}
+.app .filter-nav{gap:8px}
+.app .filter-btn{border:1px solid rgba(255,255,255,.35);border-radius:99px;color:#fff;padding:8px 14px}
+.app .filter-btn.active{background:#fff;color:var(--plum)}
+.app .controls-bar{flex-direction:row}
+.app .controls-bar select{width:130px}
+.app .product-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:8px}
+.app .bottom-bar{bottom:calc(60px + env(safe-area-inset-bottom,0px))}
+.app .bottom-bar-inner{padding:8px 16px}
+.app .cart-btn{display:none}
+.app .tabbar{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;inset:auto 0 0;z-index:1001;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+.tabbar button{background:none;border:0;height:60px;font-size:.68rem;font-weight:800;color:var(--muted);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.tabbar b{font-size:1.15rem;line-height:1}
+.tabbar button.on{color:var(--plum)}
+</style>
+</head>
+<body>
+
+<!-- ===== Messages and top banners ===== -->
+<div id="toast" role="status">Ready</div>
+<div id="app-download-banner" class="app-banner">
+  <div><b>GET THE NYXEN APP</b><div style="color:#666;font-size:.6rem">Faster mobile access</div></div>
+  <button type="button" class="app-install-btn" onclick="installWebApp()">INSTALL</button>
+</div>
+<div id="external-browser-bar" class="browser-bar">
+  <span>Opened in Messenger. Switch to your browser for full access.</span>
+  <button type="button" class="browser-open-btn" onclick="openInDefaultBrowser()">OPEN</button>
+</div>
+<div id="promo-strip" class="promo-strip"></div>
+
+<!-- ===== Header ===== -->
+<header class="site-header">
+  <div class="header-inner">
+    <div class="header-top">
+      <div>
+        <div class="logo">NYXEN</div>
+        <div class="tagline">30% oil-based, with concentrated oils from France and Germany</div>
+      </div>
+      <div class="header-links">
+        <button type="button" class="info-trigger" onclick="openModal('faq-overlay')">FAQS</button>
+        <a class="info-trigger" href="/8/affiliate.html">AFFILIATE</a>
+        <button type="button" class="header-bag-btn" onclick="openModal('cart-overlay')">BAG (<span id="bag-count">0</span>)</button>
+      </div>
+    </div>
+    <nav class="filter-nav">
+      <button type="button" class="filter-btn active" onclick="setFilter('all',this)">ALL</button>
+      <button type="button" class="filter-btn" onclick="setFilter('bestseller',this)">BEST SELLERS</button>
+      <button type="button" class="filter-btn" onclick="setFilter('male',this)">MEN</button>
+      <button type="button" class="filter-btn" onclick="setFilter('female',this)">WOMEN</button>
+    </nav>
+  </div>
+</header>
+
+<!-- ===== Hero, search and products ===== -->
+<main>
+  <section class="hero">
+    <h1>Perfume oil,<br>30% concentration</h1>
+    <p>Concentrated oils from France and Germany in 85ml frosted bottles. Order 3 bottles and shipping is free.</p>
+    <div class="oil" aria-hidden="true"><i></i></div>
+  </section>
+  <div class="toolbar">
+    <div class="controls-bar">
+      <input id="search-input" aria-label="Search scents" placeholder="Search scents, notes, or vibes..." oninput="renderProducts()">
+      <select id="sort-select" aria-label="Sort" onchange="renderProducts()">
+        <option value="featured">Sort: Featured</option>
+        <option value="instock">In Stock Only</option>
+      </select>
+    </div>
+    <div id="status-bar" class="status-bar">
+      <span id="status-count">Showing 0 scents</span>
+      <button type="button" id="reset-filters-btn" class="reset-btn" onclick="resetFilters()">RESET</button>
+    </div>
+  </div>
+  <div id="product-grid" class="product-grid"></div>
+</main>
+
+<!-- ===== Bottom bar ===== -->
+<div class="bottom-bar">
+  <div class="bottom-bar-inner">
+    <div class="bar-ship">
+      <div id="bar-ship-label" class="bar-ship-label">0/3 Bottles for Free Shipping</div>
+      <div class="bar-ship-track"><div id="bar-ship-fill" class="bar-ship-fill"></div></div>
+    </div>
+    <button type="button" class="cart-btn" onclick="openModal('cart-overlay')">BAG (<span id="bar-bag-count">0</span>) • <span id="bar-bag-total">₱0</span></button>
+  </div>
+</div>
+
+<!-- ===== Popups ===== -->
+<div id="cart-overlay" class="overlay">
+  <div class="modal">
+    <div class="modal-head"><b>YOUR BAG</b><button type="button" class="link-action" onclick="closeModal('cart-overlay')">CLOSE</button></div>
+    <div id="active-affiliate-badge" class="aff-badge"></div>
+    <div class="ship-progress-wrap">
+      <div id="ship-progress-label" class="ship-progress-label"></div>
+      <div class="ship-progress-track"><div id="ship-progress-fill" class="ship-progress-fill"></div></div>
+    </div>
+    <div id="shipping-msg" class="msg-default">3 BOTTLES = FREE SHIPPING</div>
+    <div id="cart-items"></div>
+    <div class="shipping-breakdown">
+      <div class="ship-line"><span id="items-total-ui">ITEMS: ₱0</span><span id="ship-ui" style="display:none"><span id="ship-loc"></span>: <b id="ship-cost"></b></span></div>
+      <div class="ship-line"><b id="final-total-ui">TOTAL: ₱0</b><button type="button" id="clear-bag-btn" class="link-action" onclick="clearBag()">Clear</button></div>
+    </div>
+    <input id="c-name" placeholder="Full Name" autocomplete="name" oninput="saveBuyerDetails()">
+    <input id="c-phone" type="tel" placeholder="Mobile Number" autocomplete="tel" oninput="saveBuyerDetails()">
+    <input id="c-addr" placeholder="Address (City / Province)" oninput="saveBuyerDetails()">
+    <button type="button" class="checkout-btn" onclick="submitOrder()">CHECKOUT VIA MESSENGER</button>
+    <button type="button" class="secondary-btn" onclick="copyOrderSummary()">COPY ORDER SUMMARY</button>
+  </div>
+</div>
+
+<div id="feedback-overlay" class="overlay">
+  <div class="modal">
+    <div class="modal-head"><b id="fb-scent-title">REVIEWS</b><button type="button" class="link-action" onclick="closeModal('feedback-overlay')">CLOSE</button></div>
+    <div id="fb-list" class="fb-list"></div>
+    <div class="star-row">
+      <button type="button" class="star-pick active" data-val="1" onclick="setRating(1)" aria-label="1 stars">★</button>
+      <button type="button" class="star-pick active" data-val="2" onclick="setRating(2)" aria-label="2 stars">★</button>
+      <button type="button" class="star-pick active" data-val="3" onclick="setRating(3)" aria-label="3 stars">★</button>
+      <button type="button" class="star-pick active" data-val="4" onclick="setRating(4)" aria-label="4 stars">★</button>
+      <button type="button" class="star-pick active" data-val="5" onclick="setRating(5)" aria-label="5 stars">★</button>
+    </div>
+    <input id="fb-name" placeholder="Your Name">
+    <input id="fb-comment" placeholder="Write your review...">
+    <button type="button" class="checkout-btn" onclick="submitScentFeedback()">SUBMIT REVIEW</button>
+  </div>
+</div>
+
+<div id="request-overlay" class="overlay">
+  <div class="modal">
+    <div class="modal-head"><b id="req-scent-title">REQUEST RESTOCK</b><button type="button" class="link-action" onclick="closeModal('request-overlay')">CLOSE</button></div>
+    <input id="req-name" placeholder="Your Name">
+    <input id="req-contact" placeholder="Phone or Messenger">
+    <input id="req-qty" type="number" min="1" value="1" placeholder="Bottles">
+    <button type="button" class="checkout-btn" onclick="submitScentRequest()">SUBMIT REQUEST</button>
+  </div>
+</div>
+
+<div id="faq-overlay" class="overlay">
+  <div class="modal">
+    <div class="modal-head"><b>SHIPPING &amp; FAQS</b><button type="button" class="link-action" onclick="closeModal('faq-overlay')">CLOSE</button></div>
+    <div class="fb-item"><b>Free Shipping:</b> 3+ bottles. Local rates apply to 1–2 bottles.</div>
+    <div class="fb-item"><b>Concentration:</b> 30% oil-based in 85ml frosted bottles.</div>
+  </div>
+</div>
+
+<div id="promo-popup-overlay" class="overlay">
+  <div class="modal">
+    <div class="modal-head"><b>FLASH PROMO</b><button type="button" class="link-action" onclick="closeModal('promo-popup-overlay')">CLOSE</button></div>
+    <img id="promo-popup-img" style="width:100%;max-height:220px;object-fit:cover;margin-bottom:10px" alt="Promo">
+    <p id="promo-popup-text" style="font-size:.82rem"></p>
+    <button type="button" class="checkout-btn" onclick="closeModal('promo-popup-overlay')">SHOP NOW</button>
+  </div>
+</div>
+
+<div id="install-help-overlay" class="overlay">
+  <div class="modal">
+    <div class="modal-head"><b>INSTALL NYXEN</b><button type="button" class="link-action" onclick="closeModal('install-help-overlay')">CLOSE</button></div>
+    <p style="font-size:.8rem;color:#666">Use your browser menu and tap <b>Add to Home Screen</b>.</p>
+  </div>
+</div>
+
+
+<!-- ===== App tab bar (installed app only) ===== -->
+<nav class="tabbar">
+  <button type="button" class="on" data-f="0"><b>⌂</b>Shop</button>
+  <button type="button" data-f="1"><b>★</b>Best Sellers</button>
+  <button type="button" onclick="openModal('cart-overlay')"><b><span id="tab-bag-count">0</span></b>Bag</button>
+  <button type="button" onclick="location.href='/8/affiliate.html'"><b>₱</b>Affiliate</button>
+  <button type="button" onclick="openModal('faq-overlay')"><b>?</b>Help</button>
+</nav>
+<script>
+(function(){
+  const app=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true||new URLSearchParams(location.search).has('app');
+  if(!app)return;
+  document.documentElement.classList.add('app');
+  const filters=document.querySelectorAll('.filter-btn'),tabs=document.querySelectorAll('.tabbar [data-f]');
+  tabs.forEach(t=>t.onclick=()=>{filters[t.dataset.f].click();scrollTo({top:0,behavior:'smooth'});});
+  filters.forEach((f,i)=>f.addEventListener('click',()=>tabs.forEach(t=>t.classList.toggle('on',+t.dataset.f===i))));
+})();
+</script>
+
+</body>
+</html>
