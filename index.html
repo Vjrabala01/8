@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -23,15 +22,24 @@ if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.ser
 <script type="module">
 /* ===== 1. Firebase ===== */
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import{getFirestore,doc,onSnapshot,collection,addDoc,updateDoc,increment}from"https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import{getFirestore,doc,onSnapshot,collection,addDoc,updateDoc,increment,setDoc}from"https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 const db=getFirestore(initializeApp({apiKey:"AIzaSyCXLACoKi11HXdQ47uEL-HnIw_R-T-44vo",authDomain:"nyxen-official-183b6.firebaseapp.com",projectId:"nyxen-official-183b6",storageBucket:"nyxen-official-183b6.firebasestorage.app",messagingSenderId:"180327659657",appId:"1:180327659657:web:24d94b9d94bc349f232e58"}));
 
 /* ===== 2. Settings and state ===== */
+const PRICE=249,COMMISSION=25; // edit prices and commission here
 const BAG_K="nyxen_bag_v1",BUY_K="nyxen_buyer_v1",AFF_K="nyxen_affiliate_v1",MIN_SOLD=20,TOP_N=5,MESSENGER="https://m.me/296084720263105?text=";
 window.bag=[];window.activeAffiliate="";
 let deferredInstallPrompt=null,currentFilter='all',rawInventory=[],inventoryLoaded=false,feedbackByScent={},activeRequestScent=null,activeFeedbackScent=null,selectedRating=5;
 
 /* ===== 3. Helpers ===== */
+const ask=text=>new Promise(done=>{
+  const d=document.createElement('dialog');
+  d.style.cssText='border:0;border-radius:14px;padding:20px;max-width:320px';
+  d.innerHTML='<p></p><form method="dialog"><button class="checkout-btn" value="yes">SEND</button><button class="secondary-btn" value="no">NOT NOW</button></form>';
+  d.querySelector('p').textContent=text;
+  d.onclose=()=>{done(d.returnValue==='yes');d.remove();};
+  document.body.appendChild(d);d.showModal();
+});
 const $=id=>document.getElementById(id);
 window.$=$;
 const setText=(id,v)=>{if($(id))$(id).innerText=v;};
@@ -59,16 +67,31 @@ window.installWebApp=async()=>{
 const persistBag=()=>{try{localStorage.setItem(BAG_K,JSON.stringify(window.bag));}catch(e){}};
 const normRef=v=>(v||"").trim().toUpperCase().replace(/[^A-Z0-9_-]/g,"");
 function loadState(){
-  try{const b=JSON.parse(localStorage.getItem(BAG_K)||"[]");if(Array.isArray(b))window.bag=b;}catch(e){}
+  try{const b=JSON.parse(localStorage.getItem(BAG_K)||"[]");if(Array.isArray(b))window.bag=b.map(i=>({...i,price:PRICE}));}catch(e){}
   try{const s=JSON.parse(localStorage.getItem(BUY_K)||"{}");for(const[k,id]of[['name','c-name'],['phone','c-phone'],['addr','c-addr']])if($(id)&&s?.[k])$(id).value=s[k];}catch(e){}
-  try{const c=normRef(new URLSearchParams(location.search).get("ref"))||normRef(localStorage.getItem(AFF_K));if(c){window.activeAffiliate=c;localStorage.setItem(AFF_K,c);}}catch(e){}
+  try{
+    const url=normRef(new URLSearchParams(location.search).get("ref"));
+    const cookie=document.cookie.match(/(?:^|; )nyxen_ref=([^;]*)/)?.[1];
+    const c=url||normRef(localStorage.getItem(AFF_K))||normRef(cookie);
+    if(c&&c!==localStorage.getItem("nyxen_my_code")){ // no self-referrals on this device
+      window.activeAffiliate=c;localStorage.setItem(AFF_K,c);
+      document.cookie=`nyxen_ref=${c}; max-age=2592000; path=/8/; SameSite=Lax`;
+      if(url)trackClick(c);
+    }
+  }catch(e){}
+}
+function trackClick(c){
+  const seen=Number(localStorage.getItem(`nyxen_click_${c}`)||0);
+  if(Date.now()-seen<30000)return; // ignore refreshes
+  localStorage.setItem(`nyxen_click_${c}`,Date.now());
+  setDoc(doc(db,"affiliate_clicks",c),{clicks:increment(1),unique:increment(seen?0:1)},{merge:true}).catch(e=>console.error("Click tracking:",e));
 }
 window.saveBuyerDetails=()=>{try{localStorage.setItem(BUY_K,JSON.stringify({name:$('c-name')?.value||'',phone:$('c-phone')?.value||'',addr:$('c-addr')?.value||''}));}catch(e){}updateCartUI();};
 
 /* ===== 6. Live database ===== */
 onSnapshot(collection(db,"inventory"),snap=>{
   inventoryLoaded=true;
-  rawInventory=snap.docs.map(d=>{const x=d.data();return{_id:d.id,...x,name:x.name||d.id,img:x.img||x.image||x.photoUrl||'',soldCount:Number(x.soldCount??0),qty:Number(x.qty??0),price:Number(x.price??199),notes:x.notes||x.vibe||'',longevity:x.longevity||'',occasion:x.occasion||''};});
+  rawInventory=snap.docs.map(d=>{const x=d.data();return{_id:d.id,...x,name:x.name||d.id,img:x.img||x.image||x.photoUrl||'',soldCount:Number(x.soldCount??0),qty:Number(x.qty??0),price:PRICE,notes:x.notes||x.vibe||'',longevity:x.longevity||'',occasion:x.occasion||''};});
   renderProducts();updateCartUI();
 },err=>{console.error("Inventory error:",err);inventoryLoaded=true;renderProducts();});
 
@@ -155,7 +178,7 @@ window.submitScentRequest=async()=>{
     await addDoc(collection(db,"scent_requests"),{scentId:activeRequestScent.docId,scentName:activeRequestScent.name,customerName:n,contact:c,bottlesRequested:b,status:"Requested",date:Date.now()});
     await updateDoc(doc(db,"inventory",activeRequestScent.docId),{requestCount:increment(b)}).catch(()=>{});
     closeModal('request-overlay');notify("Restock request saved.");
-    if(confirm("Send copy via Messenger?"))location.href=MESSENGER+encodeURIComponent(`NYXEN RESTOCK REQUEST\nScent: ${activeRequestScent.name}\nBottles: ${b}\nName: ${n}\nContact: ${c}`);
+    if(await ask("Send a copy of your request on Messenger?"))location.href=MESSENGER+encodeURIComponent(`NYXEN RESTOCK REQUEST\nScent: ${activeRequestScent.name}\nBottles: ${b}\nName: ${n}\nContact: ${c}`);
   }catch(e){notify(`Error: ${e.code||'failed'}`);}
 };
 
@@ -210,7 +233,8 @@ window.submitOrder=async()=>{
   window.bag.forEach(i=>{const k=i.docId||i.name;q[k]=(q[k]||0)+1;});
   for(const[id,cnt]of Object.entries(q)){const s=rawInventory.find(x=>x._id===id);if(!s||s.qty<cnt)return notify(`Not enough stock: ${s?.name||id}`);}
   try{
-    const ref=await addDoc(collection(db,"orders"),{customerName:n,phoneNumber:p,address:a,items:window.bag,totalAmount:subtotal()+calculateShipping(a).fee,affiliateCode:window.activeAffiliate||null,status:"Pending",date:Date.now()});
+    const ref=await addDoc(collection(db,"orders"),{customerName:n,phoneNumber:p,address:a,items:window.bag,totalAmount:subtotal()+calculateShipping(a).fee,affiliateCode:window.activeAffiliate||null,status:"Pending",payment:"Unpaid",date:Date.now()});
+    if(window.activeAffiliate)await setDoc(doc(db,"affiliate_orders",ref.id),{code:window.activeAffiliate,ref:ref.id.slice(-5).toUpperCase(),bottles:window.bag.length,commission:COMMISSION,status:"Pending",payment:"Unpaid",date:Date.now()}).catch(e=>console.error("Attribution:",e));
     const msg=orderText(ref.id.slice(-5).toUpperCase());
     await Promise.all(Object.entries(q).map(([id,cnt])=>updateDoc(doc(db,"inventory",id),{soldCount:increment(cnt),qty:increment(-cnt)}).catch(()=>{})));
     await navigator.clipboard.writeText(msg).catch(()=>{});
