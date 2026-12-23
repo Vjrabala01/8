@@ -184,6 +184,16 @@ window.submitScentRequest=async()=>{
 };
 
 /* ===== 9. Bag ===== */
+let bagTimer;
+function bagToast(name){
+  const toast=$('bag-toast');
+  setText('bt-name',name);
+  setText('bt-info',`85ml bottle · ₱${PRICE}`);
+  $('bt-view').onclick=()=>{toast.classList.remove('show');openModal('cart-overlay');};
+  toast.classList.add('show');
+  clearTimeout(bagTimer);
+  bagTimer=setTimeout(()=>toast.classList.remove('show'),3500);
+}
 const subtotal=()=>window.bag.reduce((s,i)=>s+Number(i.price||0),0);
 window.calculateShipping=a=>{if(window.bag.length>=3)return{fee:0,loc:"FREE SHIPPING"};const c=(a||'').toLowerCase();if(c.includes("bacolod"))return{fee:50,loc:"Bacolod City"};if(c.includes("negros"))return{fee:110,loc:"Within Negros"};return{fee:125,loc:"Outside Negros"};};
 window.updateCartUI=()=>{
@@ -214,7 +224,7 @@ window.addToBag=(id,nm,pr,im,btn)=>{
   if(inBag>=av)return notify(`Only ${av} left.`);
   pushItem(id,nm,pr);
   updateDoc(doc(db,"inventory",id),{clicks:increment(1)}).catch(()=>{});
-  notify(`${nm} added.`);
+  bagToast(nm);
   if(btn){btn.innerText="ADDED ✓";setTimeout(()=>btn.innerText="ADD TO BAG",900);}
 };
 window.removeFromBag=i=>{window.bag.splice(i,1);persistBag();updateCartUI();};
@@ -400,25 +410,42 @@ input{width:100%;margin-bottom:8px}
 
 /* ===== 10. Logo and splash ===== */
 .logo{display:flex;align-items:center;gap:10px;cursor:default;letter-spacing:0}
-.logo svg{width:clamp(34px,9vw,44px);height:auto;flex:none}
 .word{font-family:'Bodoni Moda',Georgia,serif;font-weight:500;font-size:clamp(1.45rem,5.5vw,1.9rem);letter-spacing:.32em;color:var(--plum);background:linear-gradient(100deg,#45224a 35%,#c77ab0 50%,#45224a 65%) 0/250% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:sheen 6s linear infinite}
 .app .word{background-image:linear-gradient(100deg,#fff 35%,#f2a9d3 50%,#fff 65%)}
 @keyframes sheen{from{background-position:100% 0}to{background-position:-66% 0}}
 #splash{position:fixed;inset:0;z-index:9999;background:#fbfafc;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;pointer-events:none;animation:splash-out .3s ease .9s forwards}
-#splash svg{width:104px;animation:rise .5s ease both}
 #splash .word{animation:rise .5s ease both,sheen 1.2s linear}
 #splash i{width:140px;height:2px;background:linear-gradient(90deg,#814fa1,#de559f);transform-origin:left;animation:fill .9s ease both}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}}
 @keyframes fill{from{transform:scaleX(0)}}
 @keyframes splash-out{to{opacity:0;visibility:hidden}}
 @media(prefers-reduced-motion:reduce){#splash{display:none}}
+
+/* ===== 11. Splash contrast: champagne on deep plum ===== */
+#splash{background:radial-gradient(circle at 50% 40%,#3a1c40,#140d18 70%)}
+#splash .word{font-size:clamp(2.2rem,11vw,3.4rem);padding-left:.32em;background-image:linear-gradient(100deg,#e6c78b 35%,#fff3d6 50%,#e6c78b 65%)}
+#splash i{background:linear-gradient(90deg,#a87b32,#f4dca6)}
+
+/* ===== 12. Added-to-bag toast ===== */
+#bag-toast{position:fixed;left:50%;bottom:calc(78px + env(safe-area-inset-bottom,0px));z-index:1500;width:min(380px,calc(100% - 24px));display:flex;align-items:center;gap:12px;padding:12px;background:#1c1520;color:#fff;border:1px solid rgba(230,199,139,.45);border-radius:14px;box-shadow:0 10px 30px rgba(28,21,32,.3);opacity:0;visibility:hidden;transform:translate(-50%,16px);transition:opacity .25s,transform .25s,visibility .25s}
+#bag-toast.show{opacity:1;visibility:visible;transform:translate(-50%,0)}
+.app #bag-toast{bottom:calc(138px + env(safe-area-inset-bottom,0px))}
+#bag-toast .tick{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#e6c78b;color:#1c1520;font-weight:800}
+#bag-toast div{flex:1;min-width:0;font-size:.7rem;color:#cfc3d3}
+#bag-toast b{display:block;font-size:.85rem;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bag-toast button{flex:none;min-height:38px;padding:0 12px;border-radius:9px;border:1px solid #e6c78b;background:none;color:#e6c78b;font:inherit;font-size:.7rem;font-weight:800;cursor:pointer}
 </style>
 </head>
 <body>
-<div id="splash" aria-hidden="true"><svg viewBox="370 611 1193 709" aria-hidden="true"><defs><linearGradient id="ns"><stop offset=".28" stop-color="#814fa1"/><stop offset=".68" stop-color="#de559f"/><stop offset="1" stop-color="#814fa1"/></linearGradient></defs><polygon points="779,611 1028,611 618,1320 370,1320" fill="url(#ns)"/><polygon points="1314,611 1563,611 1153,1320 904,1320" fill="url(#ns)"/><polygon points="1030,612 1129,796 1018,1002 914,812" fill="url(#ns)"/><polygon points="914,929 1018,1119 902,1319 803,1135" fill="url(#ns)"/></svg><span class="word">NYXEN</span><i></i></div>
+<div id="splash" aria-hidden="true"><span class="word">NYXEN</span><i></i></div>
 
 <!-- ===== Messages and top banners ===== -->
 <div id="toast" role="status">Ready</div>
+<div id="bag-toast" role="status">
+  <span class="tick" aria-hidden="true">✓</span>
+  <div>Added to your bag<b id="bt-name"></b><span id="bt-info"></span></div>
+  <button type="button" id="bt-view">VIEW BAG</button>
+</div>
 <div id="app-download-banner" class="app-banner">
   <div><b>GET THE NYXEN APP</b><div style="color:#666;font-size:.6rem">Faster mobile access</div></div>
   <button type="button" class="app-install-btn" onclick="installWebApp()">INSTALL</button>
@@ -434,7 +461,7 @@ input{width:100%;margin-bottom:8px}
   <div class="header-inner">
     <div class="header-top">
       <div>
-        <div class="logo" role="img" aria-label="NYXEN"><svg viewBox="370 611 1193 709" aria-hidden="true"><defs><linearGradient id="nh"><stop offset=".28" stop-color="#814fa1"/><stop offset=".68" stop-color="#de559f"/><stop offset="1" stop-color="#814fa1"/></linearGradient></defs><polygon points="779,611 1028,611 618,1320 370,1320" fill="url(#nh)"/><polygon points="1314,611 1563,611 1153,1320 904,1320" fill="url(#nh)"/><polygon points="1030,612 1129,796 1018,1002 914,812" fill="url(#nh)"/><polygon points="914,929 1018,1119 902,1319 803,1135" fill="url(#nh)"/></svg><span class="word">NYXEN</span></div>
+        <div class="logo" role="img" aria-label="NYXEN"><span class="word">NYXEN</span></div>
         <div class="tagline">30% oil-based, with concentrated oils from France and Germany</div>
       </div>
       <div class="header-links">
