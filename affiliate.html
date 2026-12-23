@@ -111,7 +111,7 @@ function render(){
   $("available").textContent=peso(Math.max(0,done-paid));
   $("orders").innerHTML=[...orders].sort((a,b)=>num(b.date)-num(a.date)).map(o=>{
     const state=stateOf(o), note=state!=="Pending"?"":o.status==="Shipped"?" · In Transit":o.status==="Delivered"?" · Awaiting payment":"";
-    return `<div class="row"><span><b>#${esc(o.ref)}</b><br>${o.date?new Date(o.date).toLocaleDateString("en-PH"):""} · ${num(o.bottles)} bottle(s)</span><span class="tag ${state}">${state}${note}<br>${peso(o.commission)}</span></div>`;
+    return `<div class="row"><span><b>#${esc(o.ref)}</b><br>${o.date?new Date(o.date).toLocaleDateString("en-PH"):""} · ${num(o.bottles)} bottle(s)</span><span class="tag ${state}">${state}${note}<br>${peso(state==="Cancelled"?0:o.commission)}</span></div>`;
   }).join("")||"<p>No orders yet. Share your link to get started.</p>";
 }
 
@@ -126,9 +126,9 @@ async function load(){
   try{
     if(DEMO){
       data={clicks:{clicks:40,unique:31},orders:[
-        {ref:"A1B2C",bottles:2,commission:60,status:"Delivered",payment:"Paid",date:Date.now()},
-        {ref:"D3E4F",bottles:1,commission:30,status:"Shipped",payment:"Unpaid",date:Date.now()-864e5},
-        {ref:"G5H6I",bottles:1,commission:30,status:"Cancelled",date:Date.now()-2*864e5}]};
+        {ref:"A1B2C",bottles:2,commission:25,status:"Delivered",payment:"Paid",date:Date.now()},
+        {ref:"D3E4F",bottles:1,commission:25,status:"Shipped",payment:"Unpaid",date:Date.now()-864e5},
+        {ref:"G5H6I",bottles:1,commission:25,status:"Cancelled",date:Date.now()-2*864e5}]};
     }else{
       await connect();
       const fail=e=>toast(e.code==="permission-denied"?"Live stats are not enabled yet.":"Unable to load your stats. Please try again.");
