@@ -2,161 +2,176 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NYXEN | Affiliate Portal</title>
 <link rel="manifest" href="/8/manifest.json">
 <meta name="theme-color" content="#45224a">
 <link rel="apple-touch-icon" href="/8/icon.png">
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,500;6..96,700&family=Manrope:wght@400;600;700;800&display=swap');
-:root{--ink:#1c1520;--muted:#6b6270;--line:#e4dfe6;--bg:#fbfafc;--plum:#45224a;--amber:#b7791f}
+@import url('https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,600&family=Manrope:wght@400;700;800&display=swap');
+:root{--ink:#1c1520;--muted:#6b6270;--line:#e4dfe6;--plum:#45224a;--amber:#b7791f}
 *{box-sizing:border-box}
-body{margin:0;padding:0 16px 48px;background:var(--bg);color:var(--ink);font-family:'Manrope',system-ui,sans-serif}
-header,main{max-width:540px;margin:0 auto}
-header{margin-top:14px;padding:24px 20px;background:var(--plum);color:#fff;border-radius:14px}
-.logo,h2{font-family:'Bodoni Moda',Georgia,serif}
-.logo{font-size:2rem;letter-spacing:6px}
-header p{margin:4px 0 14px;font-size:.85rem;color:#e6dbe8}
+body{margin:0;padding:14px 14px 48px;background:#fbfafc;color:var(--ink);font-family:Manrope,system-ui,sans-serif}
+header,main{max-width:640px;margin:0 auto}
+header{padding:22px 20px;background:var(--plum);color:#fff;border-radius:14px}
 header a{color:#fff;font-size:.8rem}
-section{margin-top:14px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px}
-h2{margin:0 0 8px;font-size:1.15rem}
-p,li{font-size:.82rem;line-height:1.55;color:var(--muted)}
+.logo,h2{font-family:'Bodoni Moda',Georgia,serif}.logo{font-size:2rem;letter-spacing:6px}
+section,dialog{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px}
+section{margin-top:14px}h2{margin:0 0 10px;font-size:1.15rem}p{font-size:.82rem;line-height:1.5;color:var(--muted)}
 input{width:100%;padding:12px;margin-bottom:8px;font:inherit;font-size:16px;border:1px solid var(--line);border-radius:9px}
 button{width:100%;min-height:44px;margin-top:6px;font:inherit;font-weight:800;font-size:.8rem;border-radius:9px;border:1px solid var(--plum);background:var(--plum);color:#fff;cursor:pointer}
-button.alt{background:#fff;color:var(--plum)}
-button:disabled{opacity:.6}
-#result{display:none;margin-top:14px}
-.url{font-size:.8rem;font-weight:700;word-break:break-all;background:#f3eff5;padding:10px;border-radius:9px}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
-.grid div{border:1px solid var(--line);border-radius:9px;padding:10px;font-size:.72rem;color:var(--muted)}
-.grid b{display:block;font-size:1.1rem;color:var(--ink);margin-top:2px}
-.track{height:8px;background:var(--line);border-radius:9px;overflow:hidden}
-.track i{display:block;height:100%;width:0;background:var(--amber)}
-#toast{position:fixed;top:-100px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;background:var(--ink);color:#fff;padding:10px 18px;border-radius:9px;font-size:.8rem;transition:.3s}
-#toast.show{top:14px}
+button.alt{background:#fff;color:var(--plum)}button:disabled{opacity:.6}
+.url{font-size:.8rem;font-weight:700;word-break:break-all;background:#f3eff5;padding:10px;border-radius:9px;margin-top:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:14px 0}
+.stats div{border:1px solid var(--line);border-radius:9px;padding:10px;font-size:.72rem;color:var(--muted)}
+.stats b{display:block;font-size:1.25rem;color:var(--ink)}
+.row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:.8rem}
+.tag{font-weight:800;color:var(--amber);text-align:right}.tag.Completed{color:#15803d}.tag.Cancelled{color:#b91c1c}
+dialog{max-width:340px;width:90%}dialog::backdrop{background:rgba(0,0,0,.5)}
+#toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;background:var(--ink);color:#fff;padding:10px 18px;border-radius:9px;font-size:.8rem}
+#toast:empty{display:none}
 </style>
 </head>
 <body>
 <div id="toast" role="status"></div>
-<header>
-  <div class="logo">NYXEN</div>
-  <p>Affiliate Partner Portal</p>
-  <a href="/8/">Back to the store</a>
-</header>
+<header><div class="logo">NYXEN</div><p style="color:#e6dbe8">Affiliate Partner Portal</p><a href="/8/">Back to the store</a></header>
 <main>
   <section>
-    <h2>How it works</h2>
-    <ol>
-      <li>Register and choose your own referral code.</li>
-      <li>Share your link with friends and customers.</li>
-      <li>Your stats update once referred orders are confirmed.</li>
-    </ol>
-  </section>
-
-  <section>
     <h2>My dashboard</h2>
-    <input id="lookup-code" aria-label="Referral code" placeholder="Your referral code (e.g. MARIA10)">
-    <button type="button" id="view-btn">VIEW DASHBOARD</button>
-    <div id="result">
-      <div class="url" id="ref-link"></div>
-      <button type="button" id="copy-btn">COPY LINK</button>
-      <button type="button" class="alt" id="caption-btn">COPY CAPTION + LINK</button>
-      <button type="button" class="alt" id="share-btn">SHARE</button>
-      <div class="grid">
-        <div>Tier<b id="s-tier"></b></div>
-        <div>Bottles sold<b id="s-bottles"></b></div>
-        <div>Total earned<b id="s-earned"></b></div>
-        <div>Paid out<b id="s-paid"></b></div>
-        <div style="grid-column:1/-1">Balance waiting for payout<b id="s-balance"></b></div>
+    <input id="code" aria-label="Referral code" placeholder="Your referral code (e.g. MARIA10)">
+    <button id="view">VIEW DASHBOARD</button>
+    <div id="dash" hidden>
+      <div class="url" id="link"></div>
+      <button class="alt" id="copy">COPY REFERRAL LINK</button>
+      <div class="stats">
+        <div>Total link clicks<b id="clicks">0</b></div>
+        <div>Unique visitors<b id="unique">0</b></div>
+        <div>Total orders<b id="total">0</b></div>
+        <div>Conversion rate<b id="rate">0%</b></div>
+        <div>Pending commission<b id="pending">₱0</b></div>
+        <div>Completed commission<b id="done">₱0</b></div>
+        <div>Paid out<b id="paid">₱0</b></div>
+        <div>Available for payout<b id="available">₱0</b></div>
       </div>
-      <p id="progress-label"></p>
-      <div class="track"><i id="progress-fill"></i></div>
+      <h2>Orders</h2>
+      <p>Commission counts as earned only after payment is confirmed and the package is delivered.</p>
+      <div id="orders"></div>
     </div>
   </section>
-
   <section>
     <h2>Become an affiliate</h2>
-    <input id="reg-name" placeholder="Full name" autocomplete="name">
-    <input id="reg-contact" placeholder="Mobile number, GCash or Messenger">
-    <input id="reg-code" placeholder="Preferred code (3 to 20 characters)">
-    <button type="button" id="reg-btn">REGISTER MY CODE</button>
+    <form id="reg">
+      <input id="name" placeholder="Full name" autocomplete="name">
+      <input id="contact" placeholder="Mobile number or Messenger">
+      <input id="new" placeholder="Preferred code (3 to 20 characters)">
+      <button id="regbtn">REGISTER MY CODE</button>
+    </form>
   </section>
 </main>
+<dialog id="modal" aria-labelledby="mtitle">
+  <h2 id="mtitle">Confirm your code</h2>
+  <p id="mtext"></p>
+  <form method="dialog"><button value="yes">REGISTER</button><button value="no" class="alt">CANCEL</button></form>
+</dialog>
 
 <script type="module">
-import{initializeApp}from"https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import{getFirestore,doc,getDoc,setDoc}from"https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
-const db=getFirestore(initializeApp({apiKey:"AIzaSyCXLACoKi11HXdQ47uEL-HnIw_R-T-44vo",authDomain:"nyxen-official-183b6.firebaseapp.com",projectId:"nyxen-official-183b6",storageBucket:"nyxen-official-183b6.firebasestorage.app",messagingSenderId:"180327659657",appId:"1:180327659657:web:24d94b9d94bc349f232e58"}));
-
-const STORE="https://vjrabala01.github.io/8/",KEY="nyxen_my_code";
-const TIERS=[{name:"Rising",at:25},{name:"Pro",at:50}];
+const STORE="https://vjrabala01.github.io/8/", DEMO=new URLSearchParams(location.search).has("demo");
 const $=id=>document.getElementById(id);
 const clean=v=>String(v||"").trim().toUpperCase().replace(/[^A-Z0-9_-]/g,"").slice(0,20);
-const peso=n=>`₱${n.toLocaleString()}`;
-let link="",timer;
+const num=v=>Number(v)||0, peso=v=>"₱"+num(v).toLocaleString();
+const esc=v=>String(v??"").replace(/[&<>"]/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m]));
+let timer, link="", stops=[], data={};
+function toast(message){clearTimeout(timer);$("toast").textContent=message;timer=setTimeout(()=>$("toast").textContent="",3500);}
+function busy(button,on){button.disabled=on;button.dataset.label??=button.textContent;button.textContent=on?"PLEASE WAIT...":button.dataset.label;}
 
-function notify(m){const t=$("toast");t.textContent=m;t.classList.add("show");clearTimeout(timer);timer=setTimeout(()=>t.classList.remove("show"),3000);}
+let fs=null, db=null;
+async function connect(){
+  if(fs)return;
+  const [app,store]=await Promise.all([import("https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js"),import("https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js")]);
+  db=store.getFirestore(app.initializeApp({apiKey:"AIzaSyCXLACoKi11HXdQ47uEL-HnIw_R-T-44vo",authDomain:"nyxen-official-183b6.firebaseapp.com",projectId:"nyxen-official-183b6",appId:"1:180327659657:web:24d94b9d94bc349f232e58"}));
+  fs=store;
+}
+
+function stateOf(o){
+  if(o.status==="Cancelled"||o.payment==="Refunded"||o.payment==="Failed")return "Cancelled";
+  if(o.status==="Delivered"&&o.payment==="Paid")return "Completed";
+  return "Pending";
+}
+function render(){
+  const {clicks={},orders=[],old={}}=data;
+  const sum=state=>orders.filter(o=>stateOf(o)===state).reduce((s,o)=>s+num(o.commission),0);
+  const done=sum("Completed")+num(old.commissionEarned), paid=num(old.commissionPaid);
+  $("clicks").textContent=num(clicks.clicks).toLocaleString();
+  $("unique").textContent=num(clicks.unique).toLocaleString();
+  $("total").textContent=orders.length;
+  $("rate").textContent=num(clicks.clicks)?(orders.length/clicks.clicks*100).toFixed(1)+"%":"0%";
+  $("pending").textContent=peso(sum("Pending"));
+  $("done").textContent=peso(done);
+  $("paid").textContent=peso(paid);
+  $("available").textContent=peso(Math.max(0,done-paid));
+  $("orders").innerHTML=[...orders].sort((a,b)=>num(b.date)-num(a.date)).map(o=>{
+    const state=stateOf(o), note=state!=="Pending"?"":o.status==="Shipped"?" · In Transit":o.status==="Delivered"?" · Awaiting payment":"";
+    return `<div class="row"><span><b>#${esc(o.ref)}</b><br>${o.date?new Date(o.date).toLocaleDateString("en-PH"):""} · ${num(o.bottles)} bottle(s)</span><span class="tag ${state}">${state}${note}<br>${peso(o.commission)}</span></div>`;
+  }).join("")||"<p>No orders yet. Share your link to get started.</p>";
+}
 
 async function load(){
-  const code=clean($("lookup-code").value);
-  $("lookup-code").value=code;
-  if(!code)return notify("Enter your referral code.");
-  $("view-btn").disabled=true;
+  const code=DEMO?"DEMO":clean($("code").value);
+  $("code").value=code;
+  if(!code)return toast("Please enter your referral code.");
+  busy($("view"),true);
+  stops.forEach(stop=>stop());stops=[];data={};
+  link=`${STORE}?ref=${encodeURIComponent(code)}`;
+  $("link").textContent=link;
   try{
-    const snap=await getDoc(doc(db,"affiliate_stats",code));
-    const d=snap.exists()?snap.data():{};
-    const bottles=Number(d.bottlesSold??0),earned=Number(d.commissionEarned??0),paid=Number(d.commissionPaid??0);
-    const next=TIERS.find(t=>bottles<t.at);
-    link=`${STORE}?ref=${encodeURIComponent(code)}`;
-    $("ref-link").textContent=link;
-    $("s-tier").textContent=d.tier||[...TIERS].reverse().find(t=>bottles>=t.at)?.name||"Starter";
-    $("s-bottles").textContent=bottles.toLocaleString();
-    $("s-earned").textContent=peso(earned);
-    $("s-paid").textContent=peso(paid);
-    $("s-balance").textContent=peso(Math.max(0,earned-paid));
-    $("progress-label").textContent=next?`${next.at-bottles} more bottles to reach ${next.name}`:"You reached the Pro milestone.";
-    $("progress-fill").style.width=next?`${bottles/next.at*100}%`:"100%";
-    $("result").style.display="block";
-    try{localStorage.setItem(KEY,code);}catch(e){}
-    if(!snap.exists())notify("No sales recorded yet for this code.");
-  }catch(e){notify(`Couldn't load stats (${e.code||"error"}).`);}
-  $("view-btn").disabled=false;
-}
-
-async function exists(path,code){
-  try{return (await getDoc(doc(db,path,code))).exists();}
-  catch(e){if(e.code==="permission-denied")return false;throw e;}
-}
-
-async function register(){
-  const name=$("reg-name").value.trim(),contact=$("reg-contact").value.trim(),code=clean($("reg-code").value);
-  $("reg-code").value=code;
-  if(!name||!contact||code.length<3||code==="DIRECT")return notify("Enter your name, contact and a code of 3+ characters.");
-  $("reg-btn").disabled=true;
-  try{
-    if(await exists("affiliate_stats",code)||await exists("affiliates",code)){notify("That code is taken. Try another.");}
-    else{
-      await setDoc(doc(db,"affiliates",code),{name,contact,code,status:"Active",createdAt:Date.now()});
-      $("reg-name").value=$("reg-contact").value=$("reg-code").value="";
-      $("lookup-code").value=code;
-      await load();
-      notify(`${code} is registered. Your link is ready.`);
-      $("result").scrollIntoView({behavior:"smooth"});
+    if(DEMO){
+      data={clicks:{clicks:40,unique:31},orders:[
+        {ref:"A1B2C",bottles:2,commission:60,status:"Delivered",payment:"Paid",date:Date.now()},
+        {ref:"D3E4F",bottles:1,commission:30,status:"Shipped",payment:"Unpaid",date:Date.now()-864e5},
+        {ref:"G5H6I",bottles:1,commission:30,status:"Cancelled",date:Date.now()-2*864e5}]};
+    }else{
+      await connect();
+      const fail=e=>toast(e.code==="permission-denied"?"Live stats are not enabled yet.":"Unable to load your stats. Please try again.");
+      const watch=(target,apply)=>stops.push(fs.onSnapshot(target,snap=>{apply(snap);render();},fail));
+      watch(fs.doc(db,"affiliate_clicks",code),s=>data.clicks=s.data()||{});
+      watch(fs.doc(db,"affiliate_stats",code),s=>data.old=s.data()||{});
+      watch(fs.query(fs.collection(db,"affiliate_orders"),fs.where("code","==",code)),s=>data.orders=s.docs.map(d=>d.data()));
+      try{localStorage.setItem("nyxen_my_code",code);}catch(e){}
     }
-  }catch(e){notify(e.code==="permission-denied"?"That code may be taken. Try another.":`Couldn't register (${e.code||"error"}).`);}
-  $("reg-btn").disabled=false;
+    render();$("dash").hidden=false;
+  }catch(e){toast("Unable to connect. Check your internet and try again.");}
+  busy($("view"),false);
 }
 
-async function copy(text){try{await navigator.clipboard.writeText(text);notify("Copied.");}catch(e){notify("Press and hold the link to copy it.");}}
-
-$("view-btn").onclick=load;
-$("reg-btn").onclick=register;
-$("lookup-code").onkeydown=e=>{if(e.key==="Enter")load();};
-$("copy-btn").onclick=()=>copy(link);
-$("caption-btn").onclick=()=>copy(`Try NYXEN perfume oil, 30% concentration. Order here: ${link}`);
-$("share-btn").onclick=()=>navigator.share?navigator.share({title:"NYXEN",url:link}).catch(()=>{}):copy(link);
-
-try{const saved=localStorage.getItem(KEY);if(saved){$("lookup-code").value=saved;load();}}catch(e){}
+const confirmCode=code=>new Promise(resolve=>{
+  const m=$("modal");m.returnValue="no";
+  $("mtext").textContent=`Register ${code} as your referral code? You cannot change it here later.`;
+  m.onclose=()=>resolve(m.returnValue==="yes");m.showModal();
+});
+$("reg").onsubmit=async event=>{
+  event.preventDefault();
+  const name=$("name").value.trim(), contact=$("contact").value.trim(), code=clean($("new").value);
+  $("new").value=code;
+  if(!name||!contact||code.length<3||["DIRECT","DEMO"].includes(code))return toast("Enter your name, contact, and a code of at least 3 characters.");
+  if(!await confirmCode(code))return;
+  if(DEMO)return toast("Demo mode: nothing was saved.");
+  busy($("regbtn"),true);
+  try{
+    await connect();
+    const taken=async path=>{try{return (await fs.getDoc(fs.doc(db,path,code))).exists();}catch(e){if(e.code==="permission-denied")return false;throw e;}};
+    if(await taken("affiliates")||await taken("affiliate_stats"))toast("That code is taken. Please try another.");
+    else{
+      await fs.setDoc(fs.doc(db,"affiliates",code),{name,contact,code,status:"Active",createdAt:Date.now()});
+      $("reg").reset();$("code").value=code;await load();toast("Registration complete. Your link is ready.");
+    }
+  }catch(e){toast(e.code==="permission-denied"?"That code may already be taken.":"Registration failed. Please try again.");}
+  busy($("regbtn"),false);
+};
+$("view").onclick=load;
+$("code").onkeydown=e=>{if(e.key==="Enter")load();};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText(link);toast("Link copied.");}catch(e){toast("Press and hold the link to copy it.");}};
+let saved="";try{saved=localStorage.getItem("nyxen_my_code")||"";}catch(e){}
+if(DEMO||saved){$("code").value=saved;load();}
 </script>
 </body>
 </html>
