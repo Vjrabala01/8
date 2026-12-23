@@ -1,916 +1,370 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NYXEN | Master Empire Admin</title>
-    
-    <script src="https://upload-widget.cloudinary.com/global/all.js" type="text/javascript"></script>
-
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-        import { getFirestore, doc, setDoc, onSnapshot, collection, deleteDoc, updateDoc, increment } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
-        import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
-
-        const firebaseConfig = {
-            apiKey: "AIzaSyCXLACoKi11HXdQ47uEL-HnIw_R-T-44vo",
-            authDomain: "nyxen-official-183b6.firebaseapp.com",
-            projectId: "nyxen-official-183b6",
-            storageBucket: "nyxen-official-183b6.firebasestorage.app",
-            messagingSenderId: "180327659657",
-            appId: "1:180327659657:web:24d94b9d94bc349f232e58"
-        };
-
-        const app = initializeApp(firebaseConfig);
-        const db = getFirestore(app);
-        const auth = getAuth(app);
-
-        let latestInventory = [];
-        let dashboardInitialized = false;
-
-        function escapeJsStr(val) {
-            return String(val ?? '')
-                .replace(/\\/g, "\\\\")
-                .replace(/'/g, "\\'")
-                .replace(/"/g, "&quot;");
-        }
-
-        function escapeHtml(val) {
-            return String(val ?? '')
-                .replace(/&/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;")
-                .replace(/"/g, "&quot;");
-        }
-
-        function updateNewScentPreview(url) {
-            const preview = document.getElementById('p-img-preview');
-            const trimmed = (url || '').trim();
-            if (!trimmed) {
-                preview.style.display = 'none';
-                preview.removeAttribute('src');
-                return;
-            }
-            preview.src = trimmed;
-            preview.style.display = 'block';
-        }
-
-        // --- CLOUDINARY UPLOAD LOGIC (NO CROPPING) ---
-        window.openCloudinaryWidget = (inputId) => {
-            cloudinary.openUploadWidget({
-                cloudName: 'ddcjkf3ez',
-                uploadPreset: 'nyxen_upload',
-                sources: ['local', 'camera', 'url'],
-                cropping: false,
-                multiple: false,
-                showSkipCropButton: false
-            }, (error, result) => {
-                if (error) {
-                    return alert("Upload failed: " + (error.message || "Please try again."));
-                }
-                if (result && result.event === "success") {
-                    const inputEl = document.getElementById(inputId);
-                    inputEl.value = result.info.secure_url;
-                    if (inputId === 'p-img') updateNewScentPreview(result.info.secure_url);
-                    alert("Photo uploaded to Cloudinary (original size kept).");
-                }
-            });
-        };
-
-        // --- CHANGE IMAGE FOR AN EXISTING SCENT VIA CLOUDINARY ---
-        window.updateProductImage = (docId, scentName) => {
-            const item = latestInventory.find(p => p._id === docId || p.name === scentName);
-            const currentImg = item?.img || "";
-
-            cloudinary.openUploadWidget({
-                cloudName: 'ddcjkf3ez',
-                uploadPreset: 'nyxen_upload',
-                sources: ['local', 'camera', 'url'],
-                cropping: false,
-                multiple: false,
-                showSkipCropButton: false
-            }, async (error, result) => {
-                if (error) {
-                    return alert("Cloudinary error: " + (error.message || "Unable to upload photo."));
-                }
-
-                if (result && result.event === "success") {
-                    try {
-                        await updateDoc(doc(db, "inventory", docId), {
-                            img: result.info.secure_url
-                        });
-                        alert(`Photo updated for ${scentName}.`);
-                    } catch (e) {
-                        alert("Failed to save photo: " + e.message);
-                    }
-                    return;
-                }
-
-                if (result && result.event === "close") {
-                    const pasteDirect = confirm("No Cloudinary upload completed. Do you want to paste an image URL instead?");
-                    if (!pasteDirect) return;
-
-                    const manualUrl = prompt(`Paste image URL for "${scentName}":`, currentImg);
-                    if (manualUrl === null) return;
-                    const cleanUrl = manualUrl.trim();
-                    if (!cleanUrl) return alert("Image URL cannot be empty.");
-
-                    try {
-                        await updateDoc(doc(db, "inventory", docId), { img: cleanUrl });
-                        alert(`Photo URL updated for ${scentName}.`);
-                    } catch (e) {
-                        alert("Failed to save image URL: " + e.message);
-                    }
-                }
-            });
-        };
-
-        onAuthStateChanged(auth, (user) => {
-            document.getElementById('login-overlay').style.display = user ? 'none' : 'flex';
-            if (user && !dashboardInitialized) {
-                dashboardInitialized = true;
-                loadDashboard();
-            }
-        });
-
-        window.handleLogin = async () => {
-            const email = document.getElementById('admin-email').value.trim();
-            const pass = document.getElementById('admin-pass').value;
-            if (!email || !pass) return alert("Please enter both email and password.");
-            try {
-                await signInWithEmailAndPassword(auth, email, pass);
-            } catch (e) {
-                alert("Invalid email or password. Please try again.");
-            }
-        };
-
-        window.handleLogout = async () => {
-            try {
-                await signOut(auth);
-            } catch (e) {
-                alert("Failed to log out: " + e.message);
-            }
-        };
-
-        // --- INVENTORY LOGIC ---
-        window.saveProduct = async () => {
-            const name = document.getElementById('p-name').value.trim();
-            const price = document.getElementById('p-price').value;
-            const qty = document.getElementById('p-qty').value;
-            const img = document.getElementById('p-img').value.trim();
-            const gender = document.getElementById('p-gender').value;
-
-            if (!name || !price || !qty || !img) {
-                return alert("Please complete all fields and upload a photo first.");
-            }
-
-            try {
-                await setDoc(doc(db, "inventory", name), {
-                    name,
-                    price: Number(price),
-                    qty: Number(qty),
-                    img,
-                    gender,
-                    clicks: 0,
-                    soldCount: 0,
-                    directSoldCount: 0,
-                    testerCount: 0,
-                    dateAdded: Date.now()
-                }, { merge: true });
-                alert(`${name} is now live on your store.`);
-                document.getElementById('p-form').reset();
-                updateNewScentPreview("");
-            } catch (e) {
-                alert("Failed to save scent: " + e.message);
-            }
-        };
-
-        window.adjustStock = async (docId, val) => {
-            try {
-                await updateDoc(doc(db, "inventory", docId), { qty: increment(val) });
-            } catch (e) {
-                alert("Failed to update stock: " + e.message);
-            }
-        };
-
-        // --- PER-SCENT TESTER ADD / REMOVE ON INVENTORY ---
-        window.adjustTester = async (docId, delta) => {
-            const item = latestInventory.find(p => p._id === docId);
-            const currentTester = Number(item?.testerCount ?? 0);
-            if (currentTester + delta < 0) return;
-
-            try {
-                await updateDoc(doc(db, "inventory", docId), {
-                    testerCount: increment(delta)
-                });
-            } catch (e) {
-                alert("Failed to update tester count: " + e.message);
-            }
-        };
-
-        window.deleteProduct = async (docId) => {
-            if (!confirm(`Remove "${docId}" from inventory?`)) return;
-            try {
-                await deleteDoc(doc(db, "inventory", docId));
-                alert(`${docId} has been deleted.`);
-            } catch (e) {
-                alert("Failed to delete scent: " + e.message);
-            }
-        };
-
-        // --- DIRECT / OFF-WEBSITE SALE LOGIC PER SCENT ---
-        window.recordDirectSale = async (docId, scentName) => {
-            const item = latestInventory.find(p => p._id === docId || p.name === scentName);
-            const currentQty = Number(item?.qty ?? 0);
-
-            const input = prompt(
-                `Record Direct Sale for "${scentName}"\nTotal Stock Available: ${currentQty}\n\nEnter quantity sold:`,
-                "1"
-            );
-
-            if (input === null) return;
-            const soldQty = Number(input);
-
-            if (!Number.isInteger(soldQty) || soldQty <= 0) {
-                return alert("Please enter a whole number of 1 or more.");
-            }
-
-            if (soldQty > currentQty) {
-                return alert(`Not enough stock. Only ${currentQty} available.`);
-            }
-
-            try {
-                await updateDoc(doc(db, "inventory", docId), {
-                    qty: increment(-soldQty),
-                    soldCount: increment(soldQty),
-                    directSoldCount: increment(soldQty),
-                    lastDirectSaleAt: Date.now()
-                });
-                alert(`Recorded ${soldQty} direct sale(s) for ${scentName}.`);
-            } catch (e) {
-                alert("Failed to record direct sale: " + e.message);
-            }
-        };
-
-        function renderBestSellers(items) {
-            const container = document.getElementById('best-sellers-list');
-            const topStat = document.getElementById('top-seller-name');
-
-            const ranked = [...items]
-                .map(p => {
-                    const totalSold = Number(p.soldCount ?? 0);
-                    const totalStock = Number(p.qty ?? 0);
-                    const availTester = Number(p.testerCount ?? 0);
-                    const reorderScore = totalSold + availTester;
-                    return {
-                        ...p,
-                        totalSold,
-                        totalStock,
-                        availTester,
-                        reorderScore
-                    };
-                })
-                .sort((a, b) => b.reorderScore - a.reorderScore || b.totalSold - a.totalSold || (b.clicks || 0) - (a.clicks || 0));
-
-            if (ranked.length === 0 || ranked[0].reorderScore === 0) {
-                topStat.innerText = ranked.length > 0 ? `${ranked[0].name} (0)` : "None yet";
-                container.innerHTML = `<div class="empty-note">No sales or testers logged yet. Use <strong>+ Sale</strong> or <strong>+ Tester</strong> on any scent to guide restocking.</div>`;
-                return;
-            }
-
-            topStat.innerText = `${ranked[0].name} (${ranked[0].totalSold} sold)`;
-
-            container.innerHTML = ranked.map((p, idx) => {
-                const rankClass = idx === 0 ? "rank-1" : idx === 1 ? "rank-2" : idx === 2 ? "rank-3" : "rank-other";
-                return `
-                    <div class="bestseller-row">
-                        <div class="bestseller-left">
-                            <span class="rank-badge ${rankClass}">#${idx + 1}</span>
-                            <img src="${p.img}" class="table-img" alt="${p.name}">
-                            <div>
-                                <div class="scent-name">${p.name}</div>
-                                <small class="gender-tag">${p.gender || 'scent'}</small>
-                            </div>
-                        </div>
-                        <div class="bestseller-right">
-                            <div class="metric-row"><span class="metric-label">Total Sold:</span> <span class="val-sold">${p.totalSold}</span></div>
-                            <div class="metric-row"><span class="metric-label">Total Stock:</span> <span class="val-stock">${p.totalStock}</span></div>
-                            <div class="metric-row"><span class="metric-label">Available Tester:</span> <span class="val-tester">${p.availTester}</span></div>
-                        </div>
-                    </div>
-                `;
-            }).join("");
-        }
-
-        // --- MARKETING / PROMO LOGIC ---
-        window.savePromo = async () => {
-            const img = document.getElementById('promo-img').value.trim();
-            const end = document.getElementById('promo-end').value;
-            const disc = document.getElementById('promo-perc').value;
-            const local = document.getElementById('promo-local').checked;
-
-            if (!img) return alert("Please upload or enter a promo banner image first.");
-
-            try {
-                await setDoc(doc(db, "settings", "flash-sale"), {
-                    promoImg: img,
-                    endTime: end,
-                    discount: disc,
-                    active: true,
-                    localQuick: local
-                });
-                alert("Marketing campaign is now live.");
-            } catch (e) {
-                alert("Failed to activate campaign: " + e.message);
-            }
-        };
-
-        window.disablePromo = async () => {
-            try {
-                await setDoc(doc(db, "settings", "flash-sale"), { active: false }, { merge: true });
-                alert("Promo banner turned off.");
-            } catch (e) {
-                alert("Failed to turn off promo: " + e.message);
-            }
-        };
-
-        // --- AFFILIATE STATS LOGIC ---
-        window.saveAffiliateStats = async () => {
-            const rawCode = document.getElementById('aff-code').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-            if (!rawCode) {
-                return alert("Please enter a valid affiliate code (letters or numbers).");
-            }
-
-            const addBottles = Number(document.getElementById('aff-add-bottles').value || 0);
-            const addEarned = Number(document.getElementById('aff-add-earned').value || 0);
-            const addPaid = Number(document.getElementById('aff-add-paid').value || 0);
-            const tier = document.getElementById('aff-tier').value || "Starter";
-
-            if (addBottles < 0 || addEarned < 0 || addPaid < 0) {
-                return alert("Values cannot be negative.");
-            }
-
-            try {
-                await setDoc(doc(db, "affiliate_stats", rawCode), {
-                    code: rawCode,
-                    tier,
-                    bottlesSold: increment(addBottles),
-                    commissionEarned: increment(addEarned),
-                    commissionPaid: increment(addPaid),
-                    updatedAt: Date.now()
-                }, { merge: true });
-
-                alert(`Affiliate stats updated for ${rawCode}.`);
-                document.getElementById('aff-form').reset();
-                document.getElementById('aff-add-bottles').value = "0";
-                document.getElementById('aff-add-earned').value = "0";
-                document.getElementById('aff-add-paid').value = "0";
-            } catch (e) {
-                alert("Failed to update affiliate stats: " + e.message);
-            }
-        };
-
-        window.quickAddAffiliateBottle = async (code, commPerBottle = 0) => {
-            const safeCode = String(code || '').trim().toUpperCase();
-            if (!safeCode) return;
-            const perBottle = Number(commPerBottle) || 0;
-            try {
-                await setDoc(doc(db, "affiliate_stats", safeCode), {
-                    code: safeCode,
-                    bottlesSold: increment(1),
-                    commissionEarned: increment(perBottle),
-                    updatedAt: Date.now()
-                }, { merge: true });
-            } catch (e) {
-                alert("Failed to increment bottle count: " + e.message);
-            }
-        };
-
-        window.recordAffiliatePayout = async (code, currentBalance) => {
-            const safeCode = String(code || '').trim().toUpperCase();
-            if (!safeCode) return;
-            const bal = Math.max(0, Number(currentBalance) || 0);
-            const input = prompt(`Record payout amount (₱) for "${safeCode}":`, String(bal));
-            if (input === null) return;
-            const amt = Number(input);
-            if (Number.isNaN(amt) || amt <= 0) {
-                return alert("Enter a payout amount greater than 0.");
-            }
-            try {
-                await setDoc(doc(db, "affiliate_stats", safeCode), {
-                    code: safeCode,
-                    commissionPaid: increment(amt),
-                    updatedAt: Date.now()
-                }, { merge: true });
-                alert(`Recorded ₱${amt.toLocaleString()} payout for ${safeCode}.`);
-            } catch (e) {
-                alert("Failed to record payout: " + e.message);
-            }
-        };
-
-        // --- ORDERS LOGIC ---
-        function formatOrderItems(items) {
-            if (!Array.isArray(items) || items.length === 0) {
-                return `<span style="color:#777;">No item details</span>`;
-            }
-            return items.map(it => {
-                const label = escapeHtml(it.name || it.scent || it.title || "Scent");
-                const count = Number(it.qty ?? it.quantity ?? 1);
-                return `<div style="font-size:0.75rem; color:#ddd;">${label} <strong style="color:var(--amethyst);">×${count}</strong></div>`;
-            }).join("");
-        }
-
-        window.creditAffiliateFromOrder = async (rawCode, defaultBottles = 1) => {
-            const code = String(rawCode || '').trim().toUpperCase();
-            if (!code || code === "DIRECT") return;
-
-            const bottlesInput = prompt(`Credit bottles sold to affiliate "${code}":`, String(Math.max(1, Number(defaultBottles) || 1)));
-            if (bottlesInput === null) return;
-            const bottles = Number(bottlesInput);
-            if (!Number.isInteger(bottles) || bottles <= 0) {
-                return alert("Enter a whole number of bottles (1 or more).");
-            }
-
-            const commInput = prompt(`Add commission earned (₱) for "${code}" (enter 0 to skip):`, "0");
-            if (commInput === null) return;
-            const comm = Number(commInput);
-            if (Number.isNaN(comm) || comm < 0) {
-                return alert("Enter a valid commission amount (0 or more).");
-            }
-
-            try {
-                await setDoc(doc(db, "affiliate_stats", code), {
-                    code,
-                    bottlesSold: increment(bottles),
-                    commissionEarned: increment(comm),
-                    updatedAt: Date.now()
-                }, { merge: true });
-                alert(`Credited ${bottles} bottle(s) and ₱${comm.toLocaleString()} to ${code}.`);
-            } catch (e) {
-                alert("Failed to credit affiliate: " + e.message);
-            }
-        };
-
-        window.updateOrderStatus = async (id, status) => {
-            const updateData = { status };
-            if (status === "Shipped") {
-                const track = prompt("Enter J&T Tracking Number:");
-                const eta = prompt("Enter Estimated Arrival (e.g., April 10):");
-                if (track) updateData.tracking = track.trim();
-                if (eta) updateData.estimatedArrival = eta.trim();
-            }
-            try {
-                await updateDoc(doc(db, "orders", id), updateData);
-                alert("Order status updated.");
-            } catch (e) {
-                alert("Failed to update order status: " + e.message);
-            }
-        };
-
-        function loadDashboard() {
-            onSnapshot(collection(db, "inventory"), (snap) => {
-                const list = document.getElementById('product-list');
-                list.innerHTML = "";
-                let totalClicks = 0;
-                latestInventory = [];
-
-                snap.forEach(d => {
-                    const p = d.data();
-                    const docId = d.id;
-                    const scentTitle = p.name || docId;
-                    const totalStock = Number(p.qty ?? 0);
-                    const totalSold = Number(p.soldCount ?? 0);
-                    const availTester = Number(p.testerCount ?? 0);
-                    latestInventory.push({ _id: docId, ...p, name: scentTitle, qty: totalStock, testerCount: availTester });
-
-                    totalClicks += Number(p.clicks || 0);
-                    const low = totalStock <= 5 ? 'style="color:#e67e22; font-weight:bold;"' : '';
-                    const safeDocId = escapeJsStr(docId);
-                    const safeTitle = escapeJsStr(scentTitle);
-
-                    const testerPillClass = availTester > 0 ? "tester-pill active-tester" : "tester-pill no-tester";
-                    const testerLabel = availTester > 0 ? `${availTester} available` : "None";
-
-                    list.innerHTML += `
-                        <tr>
-                            <td><img src="${p.img}" class="table-img" alt="${scentTitle}"></td>
-                            <td>
-                                <div class="scent-name">${scentTitle}</div>
-                                <small class="gender-tag">${p.gender || ''}</small>
-                            </td>
-                            <td>
-                                <span class="val-sold">${totalSold}</span>
-                            </td>
-                            <td ${low}>
-                                <div class="qty-control">
-                                    <button class="qty-btn" onclick="adjustStock('${safeDocId}', -1)">-</button>
-                                    <span>${totalStock}</span>
-                                    <button class="qty-btn" onclick="adjustStock('${safeDocId}', 1)">+</button>
-                                </div>
-                            </td>
-                            <td>
-                                <div class="tester-cell">
-                                    <span class="${testerPillClass}">${testerLabel}</span>
-                                    <div class="tester-btns">
-                                        <button type="button" class="tester-mini-btn" title="Remove tester" onclick="adjustTester('${safeDocId}', -1)" ${availTester <= 0 ? 'disabled' : ''}>−</button>
-                                        <button type="button" class="tester-mini-btn add" title="Add tester" onclick="adjustTester('${safeDocId}', 1)">+ Tester</button>
-                                    </div>
-                                </div>
-                            </td>
-                            <td>${p.clicks || 0}</td>
-                            <td class="action-cell">
-                                <button type="button" class="img-edit-btn" title="Upload new scent photo via Cloudinary" onclick="updateProductImage('${safeDocId}', '${safeTitle}')">
-                                    <i class="fa-solid fa-cloud-arrow-up"></i> Photo
-                                </button>
-                                <button type="button" class="direct-sale-btn" onclick="recordDirectSale('${safeDocId}', '${safeTitle}')">
-                                    <i class="fa-solid fa-tag"></i> + Sale
-                                </button>
-                                <button type="button" class="del-btn" onclick="deleteProduct('${safeDocId}')">
-                                    <i class="fa-solid fa-trash"></i>
-                                </button>
-                            </td>
-                        </tr>`;
-                });
-
-                document.getElementById('stat-clicks').innerText = `${totalClicks.toLocaleString()} Clicks`;
-                renderBestSellers(latestInventory);
-            });
-
-            onSnapshot(collection(db, "orders"), (snap) => {
-                const oList = document.getElementById('order-list');
-                oList.innerHTML = "";
-                let rev = 0;
-
-                snap.forEach(d => {
-                    const o = d.data();
-                    const statusStr = String(o.status || "Pending");
-                    const totalAmt = Number(o.totalAmount || 0);
-                    if (statusStr === "Delivered") rev += totalAmt;
-
-                    const rawRef = String(o.affiliateCode || o.refCode || o.ref || "").trim().toUpperCase();
-                    const hasAffiliate = rawRef.length > 0;
-                    const affiliateDisplay = hasAffiliate ? rawRef : "DIRECT";
-
-                    const totalBottlesInOrder = Array.isArray(o.items)
-                        ? o.items.reduce((sum, it) => sum + Number(it.qty ?? it.quantity ?? 1), 0)
-                        : 1;
-
-                    const contactLine = o.phone || o.contact ? `<div style="font-size:0.7rem; color:#999;">${escapeHtml(o.phone || o.contact)}</div>` : "";
-                    const addrLine = o.address ? `<div style="font-size:0.7rem; color:#888; max-width:210px;">${escapeHtml(o.address)}</div>` : "";
-                    const safeOrderId = escapeJsStr(d.id);
-                    const safeRefJs = escapeJsStr(rawRef);
-
-                    oList.innerHTML += `
-                        <tr>
-                            <td>#${escapeHtml(d.id.slice(-5).toUpperCase())}</td>
-                            <td>
-                                <div style="font-weight:bold; color:#fff;">${escapeHtml(o.customerName || "Customer")}</div>
-                                ${contactLine}
-                                ${addrLine}
-                            </td>
-                            <td>${formatOrderItems(o.items)}</td>
-                            <td>
-                                <span class="gender-tag" style="color:${hasAffiliate ? '#ffb84d' : '#888'}; font-size:0.72rem;">${escapeHtml(affiliateDisplay)}</span>
-                                ${hasAffiliate ? `<div style="margin-top:4px;"><button type="button" class="tester-mini-btn add" onclick="creditAffiliateFromOrder('${safeRefJs}', ${Math.max(1, totalBottlesInOrder)})">+ Credit</button></div>` : ""}
-                            </td>
-                            <td>₱${totalAmt.toLocaleString()}</td>
-                            <td><span class="status-pill ${escapeHtml(statusStr.toLowerCase())}">${escapeHtml(statusStr)}</span></td>
-                            <td>
-                                <select class="status-select" onchange="updateOrderStatus('${safeOrderId}', this.value)">
-                                    <option value="Pending" ${statusStr==='Pending'?'selected':''}>Pending</option>
-                                    <option value="Packing" ${statusStr==='Packing'?'selected':''}>Packing</option>
-                                    <option value="Shipped" ${statusStr==='Shipped'?'selected':''}>Shipped</option>
-                                    <option value="Delivered" ${statusStr==='Delivered'?'selected':''}>Delivered</option>
-                                </select>
-                            </td>
-                        </tr>`;
-                });
-                document.getElementById('total-rev').innerText = "₱" + rev.toLocaleString();
-            });
-
-            onSnapshot(collection(db, "affiliate_stats"), (snap) => {
-                const list = document.getElementById('affiliate-stats-list');
-                if (!list) return;
-                list.innerHTML = "";
-
-                if (snap.empty) {
-                    list.innerHTML = `<tr><td colspan="7" style="color:#888; text-align:center;">No affiliate stats recorded yet. Add a code above to start.</td></tr>`;
-                    return;
-                }
-
-                snap.forEach(d => {
-                    const s = d.data();
-                    const code = (s.code || d.id).toUpperCase();
-                    const tier = s.tier || "Starter";
-                    const bottles = Number(s.bottlesSold ?? 0);
-                    const earned = Number(s.commissionEarned ?? 0);
-                    const paid = Number(s.commissionPaid ?? 0);
-                    const balance = Math.max(0, earned - paid);
-                    const safeCode = escapeJsStr(code);
-
-                    list.innerHTML += `
-                        <tr>
-                            <td><strong style="color:#fff;">${escapeHtml(code)}</strong></td>
-                            <td><span class="gender-tag">${escapeHtml(tier)}</span></td>
-                            <td class="val-sold">${bottles.toLocaleString()}</td>
-                            <td>₱${earned.toLocaleString()}</td>
-                            <td style="color:#aaa;">₱${paid.toLocaleString()}</td>
-                            <td style="font-weight:bold; color:${balance > 0 ? '#ffb84d' : '#2ecc71'};">₱${balance.toLocaleString()}</td>
-                            <td class="action-cell">
-                                <button type="button" class="direct-sale-btn" onclick="quickAddAffiliateBottle('${safeCode}', 0)">+1 Bottle</button>
-                                <button type="button" class="img-edit-btn" onclick="recordAffiliatePayout('${safeCode}', ${balance})">Pay</button>
-                            </td>
-                        </tr>`;
-                });
-            });
-        }
-
-        window.showTab = (tab, btnEl) => {
-            document.querySelectorAll('.tab-content').forEach(c => c.style.display = 'none');
-            document.getElementById(tab).style.display = 'block';
-            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-            if (btnEl && btnEl.classList) btnEl.classList.add('active');
-        };
-
-        document.addEventListener('DOMContentLoaded', () => {
-            const pImgInput = document.getElementById('p-img');
-            if (pImgInput) {
-                pImgInput.addEventListener('input', (e) => updateNewScentPreview(e.target.value));
-            }
-        });
-    </script>
-
-    <style>
-        :root { --amethyst: #9b59b2; --tester-amber: #f39c12; --bg: #050505; --card: #111; }
-        *, *::before, *::after { box-sizing: border-box; }
-        body { background: var(--bg); color: white; font-family: 'Inter', sans-serif; margin: 0; padding: 15px; }
-        
-        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
-        h2 { margin: 0; font-size: 1.2rem; letter-spacing: 2px; }
-
-        .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 20px; }
-        .stat-box { background: var(--card); padding: 15px; border-radius: 12px; text-align: center; border: 1px solid #222; }
-        .stat-box h2 { color: var(--amethyst); font-size: 1.05rem; margin-top: 5px; letter-spacing: 0.5px; }
-
-        .tab-nav { display: flex; gap: 5px; margin-bottom: 15px; overflow-x: auto; padding-bottom: 5px; }
-        .tab-btn { flex: 1; min-width: 100px; background: #222; border: none; color: white; padding: 10px; border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 0.75rem; }
-        .tab-btn.active { background: var(--amethyst); }
-
-        .card { background: var(--card); padding: 15px; border-radius: 12px; margin-bottom: 15px; border: 1px solid #222; }
-        h3 { font-size: 1rem; margin-top: 0; color: var(--amethyst); margin-bottom: 15px; }
-
-        input, select { background: #1a1a1a; border: 1px solid #333; color: white; padding: 12px; margin-bottom: 10px; width: 100%; border-radius: 8px; font-size: 0.9rem; outline: none; }
-        input:focus { border-color: var(--amethyst); }
-        
-        .btn-upload { background: #333; color: #d29be6; border: 1px dashed #9b59b2; padding: 10px; border-radius: 8px; width: 100%; margin-bottom: 10px; font-weight: bold; cursor: pointer; font-size: 0.8rem; display: flex; align-items: center; justify-content: center; gap: 8px; }
-        .btn-upload:hover { background: #1a1a1a; }
-
-        .upload-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-        .upload-row .btn-upload { margin-bottom: 0; }
-        .preview-thumb { width: 42px; height: 42px; border-radius: 6px; object-fit: cover; border: 1px solid #333; display: none; flex-shrink: 0; }
-
-        .btn-main { background: var(--amethyst); color: white; border: none; padding: 15px; border-radius: 8px; width: 100%; font-weight: bold; cursor: pointer; transition: 0.3s; }
-        .btn-main:active { transform: scale(0.98); }
-
-        .table-container { width: 100%; overflow-x: auto; }
-        table { width: 100%; border-collapse: collapse; min-width: 720px; font-size: 0.8rem; }
-        th, td { text-align: left; padding: 10px; border-bottom: 1px solid #222; vertical-align: middle; }
-        .table-img { width: 35px; height: 35px; border-radius: 5px; object-fit: cover; }
-        .qty-control { display: flex; align-items: center; gap: 8px; }
-        .qty-btn { background: #333; border: none; color: white; width: 24px; height: 24px; border-radius: 4px; cursor: pointer; }
-
-        .tester-cell { display: flex; flex-direction: column; gap: 5px; }
-        .tester-pill { display: inline-block; width: fit-content; padding: 2px 7px; border-radius: 999px; font-size: 0.68rem; font-weight: bold; }
-        .tester-pill.active-tester { background: rgba(243, 156, 18, 0.2); color: #ffb84d; border: 1px solid rgba(243, 156, 18, 0.6); }
-        .tester-pill.no-tester { background: #191a1d; color: #7e8490; border: 1px solid #2a2d34; }
-        .tester-btns { display: flex; align-items: center; gap: 5px; }
-        .tester-mini-btn { background: #262626; color: #ddd; border: 1px solid #3c3c3c; padding: 3px 7px; border-radius: 5px; font-size: 0.68rem; font-weight: bold; cursor: pointer; white-space: nowrap; }
-        .tester-mini-btn.add { background: rgba(243, 156, 18, 0.16); color: #ffc870; border-color: rgba(243, 156, 18, 0.55); }
-        .tester-mini-btn.add:hover { background: var(--tester-amber); color: #050505; }
-        .tester-mini-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-
-        .val-sold { font-weight: bold; color: #2ecc71; }
-        .val-stock { font-weight: bold; color: #e2e8f0; }
-        .val-tester { font-weight: bold; color: #ffb84d; }
-
-        .action-cell { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
-        .img-edit-btn { background: rgba(155, 89, 178, 0.16); color: #e2b8f5; border: 1px solid rgba(155, 89, 178, 0.55); padding: 6px 8px; border-radius: 6px; font-size: 0.72rem; font-weight: bold; cursor: pointer; white-space: nowrap; }
-        .img-edit-btn:hover { background: var(--amethyst); color: #fff; }
-        .direct-sale-btn { background: #1d2b22; color: #2ecc71; border: 1px solid #2ecc71; padding: 6px 9px; border-radius: 6px; font-size: 0.72rem; font-weight: bold; cursor: pointer; white-space: nowrap; }
-        .direct-sale-btn:hover { background: #2ecc71; color: #050505; }
-        
-        .status-pill { padding: 4px 8px; border-radius: 12px; font-size: 0.65rem; font-weight: bold; text-transform: uppercase; }
-        .status-pill.pending { background: #e67e22; }
-        .status-pill.shipped { background: #9b59b2; }
-        .status-pill.delivered { background: #2ecc71; }
-        
-        .del-btn { color: #e74c3c; font-size: 1rem; background: none; border: none; cursor: pointer; }
-        .gender-tag { color: var(--amethyst); text-transform: uppercase; font-size: 0.6rem; font-weight: bold; }
-
-        /* Best Sellers Ranking Styling */
-        .bestseller-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px; border-radius: 8px; background: #161616; border: 1px solid #222; margin-bottom: 8px; }
-        .bestseller-row:last-child { margin-bottom: 0; }
-        .bestseller-left { display: flex; align-items: center; gap: 10px; }
-        .bestseller-right { text-align: right; display: flex; flex-direction: column; gap: 2px; font-size: 0.76rem; }
-        .metric-row { color: #aaa; }
-        .metric-label { color: #999; }
-
-        .rank-badge { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; font-size: 0.72rem; font-weight: bold; flex-shrink: 0; }
-        .rank-1 { background: #f1c40f; color: #050505; }
-        .rank-2 { background: #bdc3c7; color: #050505; }
-        .rank-3 { background: #cd7f32; color: white; }
-        .rank-other { background: #2a2a2a; color: #bbb; }
-        .empty-note { color: #888; font-size: 0.8rem; padding: 6px 0; }
-        
-        #login-overlay { position: fixed; inset: 0; background: black; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 20px; }
-        
-        @media (max-width: 720px) {
-            .stats-grid { grid-template-columns: 1fr; }
-        }
-
-        @media (max-width: 600px) {
-            body { padding: 10px; }
-            h2 { font-size: 1rem; }
-        }
-    </style>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NYXEN | Master Empire Admin</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+:root{--amethyst:#a86cc0;--bg:#0b090d;--card:#151218;--line:#2a2530;--mute:#9d95a5}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:1100px;padding:14px;background:var(--bg);color:#fff;font-family:system-ui,sans-serif}
+h2{margin:0;font-size:1.15rem}h3{margin:0 0 14px;font-size:1rem;color:var(--amethyst)}
+.header,.upload-row,.qty-control,.action-cell,.bestseller-row{display:flex;align-items:center;gap:8px}
+.header,.bestseller-row{justify-content:space-between}
+.stats-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
+.stat-box,.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.stat-box{text-align:center}.stat-box h2{color:var(--amethyst);font-size:1rem;margin-top:4px}
+.card{margin-bottom:12px}
+.tab-nav{position:sticky;top:0;z-index:50;display:flex;gap:5px;padding:8px 0;background:var(--bg);overflow-x:auto}
+button{font:inherit;font-size:.78rem;font-weight:700;color:#fff;background:#2b2631;border:1px solid var(--line);border-radius:8px;min-height:36px;padding:6px 10px;cursor:pointer;white-space:nowrap}
+button:disabled{opacity:.35}
+.tab-btn{flex:1;min-height:42px}.tab-btn.active,.btn-main{background:var(--amethyst)}
+.btn-main,.btn-upload{width:100%;min-height:46px;margin-bottom:8px}
+.btn-upload{border:1px dashed var(--amethyst)}
+input,select{width:100%;padding:11px;margin-bottom:10px;font:inherit;font-size:16px;color:#fff;background:#1d1922;border:1px solid var(--line);border-radius:8px}
+td select{width:auto;margin:0}
+label{display:block;font-size:.75rem;color:var(--mute);margin-bottom:4px}
+.preview-thumb{display:none;width:44px;height:44px;object-fit:cover;border-radius:6px}
+.table-container{overflow-x:auto}
+table{width:100%;min-width:720px;border-collapse:collapse;font-size:.8rem}
+th,td{text-align:left;padding:10px;border-bottom:1px solid var(--line)}
+.table-img{width:38px;height:38px;object-fit:cover;border-radius:6px}
+small{color:var(--mute)}
+.low{color:#ffb84d;font-weight:700}
+.pill{padding:3px 8px;border-radius:99px;font-size:.68rem;font-weight:700;background:#9a5b14}
+.pill.packing{background:#24699a}.pill.shipped{background:#7b4392}.pill.delivered{background:#1e7d48}
+#best-sellers-list{max-height:340px;overflow-y:auto}
+.bestseller-row{padding:8px;border-bottom:1px solid var(--line);font-size:.8rem}
+.bestseller-row span:first-child{flex:1}
+#login-overlay{position:fixed;inset:0;z-index:999;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px}
+@media(max-width:600px){.stats-grid{grid-template-columns:1fr}}
+</style>
+
+  <script src="https://upload-widget.cloudinary.com/global/all.js"></script>
+  
 </head>
 <body>
 
-    <div id="login-overlay">
-        <div class="card" style="width: 100%; max-width: 320px; text-align: center;">
-            <h2 style="color:var(--amethyst); margin-bottom: 20px;">NYXEN ADMIN</h2>
-            <input type="email" id="admin-email" placeholder="Email">
-            <input type="password" id="admin-pass" placeholder="Password">
-            <button class="btn-main" onclick="handleLogin()">ACCESS EMPIRE</button>
+  <!-- ===== Login ===== -->
+  <div id="login-overlay">
+    <div class="card" style="width:100%;max-width:320px;text-align:center">
+      <h2 style="color:var(--amethyst);margin-bottom:20px">NYXEN ADMIN</h2>
+      <input type="email" id="admin-email" placeholder="Email" autocomplete="username">
+      <input type="password" id="admin-pass" placeholder="Password" autocomplete="current-password">
+      <button type="button" class="btn-main" onclick="handleLogin()">ACCESS EMPIRE</button>
+    </div>
+  </div>
+
+  <!-- ===== Header and summary ===== -->
+  <div class="header">
+    <h2>NYXEN <span style="color:var(--amethyst)">ADMIN</span></h2>
+    <button type="button" onclick="handleLogout()" style="background:none;border:1px solid #444;color:#888;padding:8px 14px;border-radius:5px;cursor:pointer">Logout</button>
+  </div>
+
+  <div class="stats-grid">
+    <div class="stat-box"><small>Total Revenue</small><h2 id="total-rev">₱0</h2></div>
+    <div class="stat-box"><small>Best Seller</small><h2 id="top-seller-name">-</h2></div>
+    <div class="stat-box"><small>Engagement</small><h2 id="stat-clicks">0 Clicks</h2></div>
+  </div>
+
+  <nav class="tab-nav">
+    <button type="button" class="tab-btn active" onclick="showTab('inventory-tab', this)">INVENTORY</button>
+    <button type="button" class="tab-btn" onclick="showTab('orders-tab', this)">ORDERS</button>
+    <button type="button" class="tab-btn" onclick="showTab('promo-tab', this)">MARKETING</button>
+    <button type="button" class="tab-btn" onclick="showTab('affiliates-tab', this)">AFFILIATES</button>
+  </nav>
+
+  <!-- ===== Inventory ===== -->
+  <div id="inventory-tab" class="tab-content">
+    <div class="card">
+      <h3>Add New Scent</h3>
+      <form id="p-form" onsubmit="event.preventDefault()">
+        <input type="text" id="p-name" placeholder="Name (e.g. Dior Sauvage)">
+        <div style="display:flex;gap:10px">
+          <input type="number" id="p-price" min="0" placeholder="Price">
+          <input type="number" id="p-qty" min="0" placeholder="Qty">
         </div>
+        <div class="upload-row">
+          <button type="button" class="btn-upload" onclick="openCloudinaryWidget('p-img')"><i class="fa-solid fa-cloud-arrow-up"></i> Upload via Cloudinary</button>
+          <img id="p-img-preview" class="preview-thumb" alt="New scent preview">
+        </div>
+        <input type="text" id="p-img" placeholder="Cloudinary Image URL (auto-filled after upload)">
+        <select id="p-gender">
+          <option value="male">MALE</option>
+          <option value="female">FEMALE</option>
+        </select>
+        <button type="button" class="btn-main" onclick="saveProduct()">SYNC TO WEBSITE</button>
+      </form>
     </div>
 
-    <div class="header">
-        <h2>NYXEN <span style="color:var(--amethyst)">ADMIN</span></h2>
-        <button onclick="handleLogout()" style="background:none; border:1px solid #444; color:#888; padding:5px 12px; border-radius:5px; cursor:pointer; font-size: 0.8rem;">Logout</button>
+    <div class="card">
+      <h3>Best Sellers &amp; Order Guide</h3>
+      <div id="best-sellers-list"></div>
     </div>
 
-    <div class="stats-grid">
-        <div class="stat-box"><small>Total Revenue</small><h2 id="total-rev">₱0</h2></div>
-        <div class="stat-box"><small>Best Seller</small><h2 id="top-seller-name">-</h2></div>
-        <div class="stat-box"><small>Engagement</small><h2 id="stat-clicks">0 Clicks</h2></div>
+    <div class="card">
+      <div class="table-container">
+        <table>
+          <thead><tr><th>Img</th><th>Scent</th><th>Total Sold</th><th>Total Stock</th><th>Available Tester</th><th>Hits</th><th>Action</th></tr></thead>
+          <tbody id="product-list"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Orders ===== -->
+  <div id="orders-tab" class="tab-content" style="display:none">
+    <div class="card">
+      <h3>Transactions</h3>
+      <div class="table-container">
+        <table>
+          <thead><tr><th>ID</th><th>Customer &amp; Address</th><th>Items</th><th>Affiliate</th><th>Total</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody id="order-list"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Marketing ===== -->
+  <div id="promo-tab" class="tab-content" style="display:none">
+    <div class="card">
+      <h3>Holiday Pop-up &amp; Banner</h3>
+      <label for="promo-img">Promo banner image</label>
+      <button type="button" class="btn-upload" onclick="openCloudinaryWidget('promo-img')"><i class="fa-solid fa-cloud-arrow-up"></i> Upload Banner via Cloudinary</button>
+      <input type="text" id="promo-img" placeholder="https://res.cloudinary.com/.../banner.jpg">
+      <label for="promo-perc">Discount percentage (%)</label>
+      <input type="number" id="promo-perc" min="0" max="100" placeholder="e.g. 15">
+      <label for="promo-end">Promo end date and time (optional)</label>
+      <input type="datetime-local" id="promo-end">
+      <label style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
+        <input type="checkbox" id="promo-local" style="width:auto;margin:0">
+        <span>Show Fast Negros Delivery Banner</span>
+      </label>
+      <button type="button" class="btn-main" onclick="savePromo()">ACTIVATE CAMPAIGN</button>
+      <button type="button" onclick="disablePromo()" style="background:#1a1a1a;border:1px solid #444;color:#ccc;padding:12px;border-radius:8px;width:100%;margin-top:8px;cursor:pointer">TURN OFF PROMO</button>
+    </div>
+  </div>
+
+  <!-- ===== Affiliates ===== -->
+  <div id="affiliates-tab" class="tab-content" style="display:none">
+    <div class="card">
+      <h3>Affiliate Code &amp; Commission Manager</h3>
+      <form id="aff-form" onsubmit="event.preventDefault()">
+        <label for="aff-code">Affiliate code</label>
+        <input type="text" id="aff-code" placeholder="e.g. MARIA10" style="text-transform:uppercase">
+        <label for="aff-add-bottles">Add bottles sold</label>
+        <input type="number" id="aff-add-bottles" min="0" value="0">
+        <label for="aff-add-earned">Add commission earned (₱)</label>
+        <input type="number" id="aff-add-earned" min="0" step="0.01" value="0">
+        <label for="aff-add-paid">Record payout paid (₱)</label>
+        <input type="number" id="aff-add-paid" min="0" step="0.01" value="0">
+        <label for="aff-tier">Affiliate tier</label>
+        <select id="aff-tier">
+          <option value="">Keep current</option>
+          <option value="Starter">Starter</option>
+          <option value="Rising">Rising</option>
+          <option value="Pro">Pro</option>
+        </select>
+        <button type="button" class="btn-main" onclick="saveAffiliateStats()">SAVE AFFILIATE STATS</button>
+      </form>
     </div>
 
-    <div class="tab-nav">
-        <button class="tab-btn active" onclick="showTab('inventory-tab', this)">INVENTORY</button>
-        <button class="tab-btn" onclick="showTab('orders-tab', this)">ORDERS</button>
-        <button class="tab-btn" onclick="showTab('promo-tab', this)">MARKETING</button>
-        <button class="tab-btn" onclick="showTab('affiliates-tab', this)">AFFILIATES</button>
+    <div class="card">
+      <h3>Affiliate Performance &amp; Payouts</h3>
+      <div class="table-container">
+        <table>
+          <thead><tr><th>Code</th><th>Tier</th><th>Bottles Sold</th><th>Earned</th><th>Paid</th><th>Balance Due</th><th>Quick Action</th></tr></thead>
+          <tbody id="affiliate-stats-list"></tbody>
+        </table>
+      </div>
     </div>
+  </div>
+<script type="module">
+/* ===== 1. Firebase ===== */
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import { getFirestore, doc, getDoc, setDoc, onSnapshot, collection, deleteDoc, updateDoc, increment } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+const app = initializeApp({ apiKey: "AIzaSyCXLACoKi11HXdQ47uEL-HnIw_R-T-44vo", authDomain: "nyxen-official-183b6.firebaseapp.com", projectId: "nyxen-official-183b6", storageBucket: "nyxen-official-183b6.firebasestorage.app", messagingSenderId: "180327659657", appId: "1:180327659657:web:24d94b9d94bc349f232e58" });
+const db = getFirestore(app), auth = getAuth(app);
 
-    <div id="inventory-tab" class="tab-content">
-        <div class="card">
-            <h3>Add New Scent</h3>
-            <form id="p-form" onsubmit="event.preventDefault()">
-                <input type="text" id="p-name" placeholder="Name (e.g. Dior Sauvage)">
-                <div style="display:flex; gap:10px;">
-                    <input type="number" id="p-price" placeholder="Price">
-                    <input type="number" id="p-qty" placeholder="Qty">
-                </div>
-                
-                <div class="upload-row">
-                    <button type="button" class="btn-upload" onclick="openCloudinaryWidget('p-img')">
-                        <i class="fa-solid fa-cloud-arrow-up"></i> Upload via Cloudinary
-                    </button>
-                    <img id="p-img-preview" class="preview-thumb" alt="New scent preview">
-                </div>
-                <input type="text" id="p-img" placeholder="Cloudinary Image URL (Auto-filled after upload)">
-                
-                <select id="p-gender">
-                    <option value="male">MALE</option>
-                    <option value="female">FEMALE</option>
-                </select>
-                <button class="btn-main" onclick="saveProduct()">SYNC TO WEBSITE</button>
-            </form>
-        </div>
+/* ===== 2. Helpers ===== */
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+const num = v => Number(v ?? 0) || 0;
+const peso = v => `₱${num(v).toLocaleString()}`;
+const cleanCode = v => String(v || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+const run = async (task, done) => { try { await task(); if (done) alert(done); return true; } catch (e) { alert("Failed: " + e.message); return false; } };
+const btn = (a, id, label, extra = '') => `<button type="button" data-a="${a}" data-id="${esc(id)}" ${extra}>${label}</button>`;
+let inventory = {}, orders = {}, affiliates = {}, started = false;
 
-        <div class="card">
-            <h3>Best Sellers & Order Guide</h3>
-            <div id="best-sellers-list"></div>
-        </div>
+/* ===== 3. Login and tabs ===== */
+onAuthStateChanged(auth, user => {
+  $('login-overlay').style.display = user ? 'none' : 'flex';
+  if (user && !started) { started = true; load(); }
+});
+window.handleLogin = async () => {
+  try { await signInWithEmailAndPassword(auth, $('admin-email').value.trim(), $('admin-pass').value); }
+  catch (e) { alert("Invalid email or password."); }
+};
+window.handleLogout = () => run(() => signOut(auth));
+window.showTab = (tab, el) => {
+  document.querySelectorAll('.tab-content').forEach(c => c.style.display = c.id === tab ? 'block' : 'none');
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === el));
+};
 
-        <div class="card">
-            <div class="table-container">
-                <table>
-                    <thead>
-                        <tr><th>Img</th><th>Scent</th><th>Total Sold</th><th>Total Stock</th><th>Available Tester</th><th>Hits</th><th>Action</th></tr>
-                    </thead>
-                    <tbody id="product-list"></tbody>
-                </table>
-            </div>
-        </div>
-    </div>
+/* ===== 4. Photos ===== */
+function upload(onDone, onCancel) {
+  let uploaded = false;
+  cloudinary.openUploadWidget({ cloudName: 'ddcjkf3ez', uploadPreset: 'nyxen_upload', sources: ['local', 'camera', 'url'], cropping: false, multiple: false }, (error, result) => {
+    if (error) return alert("Upload failed: " + (error.message || "Please try again."));
+    if (result.event === "success") { uploaded = true; onDone(result.info.secure_url); }
+    if (result.event === "close" && !uploaded && onCancel) onCancel();
+  });
+}
+function preview(url) {
+  const img = $('p-img-preview');
+  img.style.display = url ? 'block' : 'none';
+  if (url) img.src = url;
+}
+window.openCloudinaryWidget = id => upload(url => { $(id).value = url; if (id === 'p-img') preview(url); });
+$('p-img').addEventListener('input', e => preview(e.target.value.trim()));
 
-    <div id="orders-tab" class="tab-content" style="display: none;">
-        <div class="card">
-            <h3>Transactions</h3>
-            <div class="table-container">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>ID</th>
-                            <th>Customer & Address</th>
-                            <th>Items</th>
-                            <th>Affiliate</th>
-                            <th>Total</th>
-                            <th>Status</th>
-                            <th>Action</th>
-                        </tr>
-                    </thead>
-                    <tbody id="order-list"></tbody>
-                </table>
-            </div>
-        </div>
-    </div>
+/* ===== 5. Save forms ===== */
+window.saveProduct = async () => {
+  const name = $('p-name').value.trim(), price = $('p-price').value, qty = $('p-qty').value, img = $('p-img').value.trim();
+  if (!name || !price || !qty || !img) return alert("Please complete all fields and upload a photo first.");
+  await run(async () => {
+    const ref = doc(db, "inventory", name), old = await getDoc(ref);
+    if (old.exists() && !confirm(`"${name}" already exists. Update price, stock, photo and gender?`)) return;
+    await setDoc(ref, { name, price: num(price), qty: num(qty), img, gender: $('p-gender').value,
+      ...(old.exists() ? {} : { clicks: 0, soldCount: 0, directSoldCount: 0, testerCount: 0, dateAdded: Date.now() }) }, { merge: true });
+    alert(`${name} saved.`);
+    $('p-form').reset(); preview('');
+  });
+};
+window.savePromo = () => {
+  if (!$('promo-img').value.trim()) return alert("Please add a promo banner image first.");
+  run(() => setDoc(doc(db, "settings", "flash-sale"), { promoImg: $('promo-img').value.trim(), endTime: $('promo-end').value, discount: $('promo-perc').value, active: true, localQuick: $('promo-local').checked }), "Campaign is live.");
+};
+window.disablePromo = () => run(() => setDoc(doc(db, "settings", "flash-sale"), { active: false }, { merge: true }), "Promo turned off.");
+const addStats = (code, data) => setDoc(doc(db, "affiliate_stats", code), { code, ...data, updatedAt: Date.now() }, { merge: true });
+window.saveAffiliateStats = async () => {
+  const code = cleanCode($('aff-code').value), tier = $('aff-tier').value;
+  const [b, e, p] = ['aff-add-bottles', 'aff-add-earned', 'aff-add-paid'].map(id => num($(id).value));
+  if (!code || b < 0 || e < 0 || p < 0) return alert("Enter a code and values of 0 or more.");
+  if (await run(() => addStats(code, { ...(tier ? { tier } : {}), bottlesSold: increment(b), commissionEarned: increment(e), commissionPaid: increment(p) }), `Saved ${code}.`)) $('aff-form').reset();
+};
 
-    <div id="promo-tab" class="tab-content" style="display: none;">
-        <div class="card">
-            <h3>Holiday Pop-up & Banner</h3>
-            <label style="font-size: 0.7rem; color: #888;">Promo Banner Image:</label>
-            
-            <button type="button" class="btn-upload" onclick="openCloudinaryWidget('promo-img')" style="margin-top:5px;">
-                <i class="fa-solid fa-cloud-arrow-up"></i> Upload Banner via Cloudinary
-            </button>
-            <input type="text" id="promo-img" placeholder="https://res.cloudinary.com/.../banner.jpg">
+/* ===== 6. Table buttons ===== */
+const ask = (text, value, whole) => {
+  const input = prompt(text, value);
+  if (input === null) return null;
+  const n = Number(input);
+  if (!(n >= 0) || (whole && !Number.isInteger(n))) { alert("Enter a valid number."); return null; }
+  return n;
+};
+const actions = {
+  stock: (id, d) => { if (inventory[id].qty + d >= 0) run(() => updateDoc(doc(db, "inventory", id), { qty: increment(d) })); },
+  tester: (id, d) => { if (num(inventory[id].testerCount) + d >= 0) run(() => updateDoc(doc(db, "inventory", id), { testerCount: increment(d) })); },
+  remove: id => { if (confirm(`Remove "${id}" from inventory?`)) run(() => deleteDoc(doc(db, "inventory", id))); },
+  photo: id => {
+    const save = url => run(() => updateDoc(doc(db, "inventory", id), { img: url }), "Photo updated.");
+    upload(save, () => { const url = prompt("Or paste an image URL:", inventory[id].img || ''); if (url?.trim()) save(url.trim()); });
+  },
+  sale: id => {
+    const n = ask(`Direct sale of "${id}". Stock: ${inventory[id].qty}. Quantity sold:`, "1", true);
+    if (!n) return;
+    if (n > inventory[id].qty) return alert("Not enough stock.");
+    run(() => updateDoc(doc(db, "inventory", id), { qty: increment(-n), soldCount: increment(n), directSoldCount: increment(n), lastDirectSaleAt: Date.now() }), "Sale recorded.");
+  },
+  credit: id => {
+    const o = orders[id], code = cleanCode(o.affiliateCode);
+    const b = ask(`Bottles to credit to ${code}:`, o.items?.length || 1, true);
+    if (!b) return;
+    const c = ask("Commission earned (₱):", "0");
+    if (c !== null) run(() => addStats(code, { bottlesSold: increment(b), commissionEarned: increment(c) }), "Credited.");
+  },
+  bottle: id => { if (confirm(`Add 1 bottle to ${id}?`)) run(() => addStats(id, { bottlesSold: increment(1) })); },
+  pay: id => {
+    const s = affiliates[id], n = ask(`Payout for ${id} (₱):`, Math.max(0, num(s.commissionEarned) - num(s.commissionPaid)));
+    if (n) run(() => addStats(id, { commissionPaid: increment(n) }), "Payout recorded.");
+  }
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-a]');
+  if (b) actions[b.dataset.a](b.dataset.id, num(b.dataset.d));
+});
+document.addEventListener('change', e => {
+  const id = e.target.dataset.order;
+  if (!id) return;
+  const data = { status: e.target.value };
+  if (data.status === "Shipped") {
+    const track = prompt("J&T tracking number:"), eta = prompt("Estimated arrival:");
+    if (track) data.tracking = track.trim();
+    if (eta) data.estimatedArrival = eta.trim();
+  }
+  run(() => updateDoc(doc(db, "orders", id), data), "Order updated.");
+});
 
-            <label style="font-size: 0.7rem; color: #888;">Discount Percentage (%):</label>
-            <input type="number" id="promo-perc" min="0" max="100" placeholder="e.g. 15">
+/* ===== 7. Search boxes ===== */
+const filters = {};
+['product-list', 'order-list', 'affiliate-stats-list'].forEach(id => {
+  const body = $(id), box = document.createElement('input');
+  box.placeholder = "Search...";
+  body.closest('.table-container').before(box);
+  filters[id] = () => [...body.rows].forEach(r => r.hidden = !r.textContent.toLowerCase().includes(box.value.trim().toLowerCase()));
+  box.oninput = filters[id];
+});
+const fill = (id, html) => { $(id).innerHTML = html || '<tr><td colspan="7">Nothing here yet.</td></tr>'; filters[id](); };
 
-            <label style="font-size: 0.7rem; color: #888;">Promo End Date & Time (Optional):</label>
-            <input type="datetime-local" id="promo-end">
+/* ===== 8. Live data ===== */
+function load() {
+  onSnapshot(collection(db, "inventory"), snap => {
+    inventory = {};
+    snap.forEach(d => { const p = d.data(); inventory[d.id] = { ...p, name: p.name || d.id, qty: num(p.qty) }; });
+    const list = Object.entries(inventory);
+    fill('product-list', list.map(([id, p]) => `<tr>
+      <td><img class="table-img" src="${esc(p.img)}" alt=""></td>
+      <td><b>${esc(p.name)}</b><br><small>${esc(p.gender)}</small></td>
+      <td>${num(p.soldCount)}</td>
+      <td class="${p.qty <= 5 ? 'low' : ''}"><div class="qty-control">${btn('stock', id, '−', 'data-d="-1"')}${p.qty}${btn('stock', id, '+', 'data-d="1"')}</div></td>
+      <td><div class="qty-control">${btn('tester', id, '−', 'data-d="-1"')}${num(p.testerCount)}${btn('tester', id, '+', 'data-d="1"')}</div></td>
+      <td>${num(p.clicks)}</td>
+      <td><div class="action-cell">${btn('photo', id, 'Photo')}${btn('sale', id, '+ Sale')}${btn('remove', id, 'Delete')}</div></td></tr>`).join(''));
+    const score = p => num(p.soldCount) + num(p.testerCount);
+    const ranked = list.map(x => x[1]).sort((a, b) => score(b) - score(a));
+    $('top-seller-name').textContent = ranked[0] && score(ranked[0]) ? `${ranked[0].name} (${num(ranked[0].soldCount)} sold)` : "None yet";
+    $('best-sellers-list').innerHTML = ranked.map((p, i) => `<div class="bestseller-row"><span>#${i + 1} ${esc(p.name)}</span><small>Sold ${num(p.soldCount)} · Stock <b class="${p.qty <= 5 ? 'low' : ''}">${p.qty}</b> · Testers ${num(p.testerCount)}</small></div>`).join('');
+    $('stat-clicks').textContent = `${list.reduce((s, [, p]) => s + num(p.clicks), 0).toLocaleString()} Clicks`;
+  });
 
-            <label style="display:flex; align-items:center; gap:8px; font-size:0.8rem; color:#ccc; margin-bottom:14px; cursor:pointer;">
-                <input type="checkbox" id="promo-local" style="width:auto; margin:0;">
-                <span>Show Fast Negros Delivery Banner</span>
-            </label>
+  onSnapshot(collection(db, "orders"), snap => {
+    orders = {};
+    snap.forEach(d => orders[d.id] = d.data());
+    const list = Object.entries(orders).sort((a, b) => num(b[1].date) - num(a[1].date));
+    fill('order-list', list.map(([id, o]) => {
+      const status = o.status || "Pending", code = cleanCode(o.affiliateCode);
+      return `<tr><td>#${esc(id.slice(-5).toUpperCase())}<br><small>${o.date ? esc(new Date(o.date).toLocaleDateString()) : ''}</small></td>
+        <td><b>${esc(o.customerName || "Customer")}</b><br><small>${esc(o.phoneNumber || o.phone || o.contact)}<br>${esc(o.address)}</small></td>
+        <td>${(Array.isArray(o.items) ? o.items : []).map(i => esc(i.name)).join('<br>')}</td>
+        <td>${esc(code || "DIRECT")}${code && code !== "DIRECT" ? '<br>' + btn('credit', id, '+ Credit') : ''}</td>
+        <td>${peso(o.totalAmount)}</td>
+        <td><span class="pill ${esc(status.toLowerCase())}">${esc(status)}</span></td>
+        <td><select data-order="${esc(id)}">${["Pending", "Packing", "Shipped", "Delivered"].map(s => `<option ${s === status ? 'selected' : ''}>${s}</option>`).join('')}</select></td></tr>`;
+    }).join(''));
+    $('total-rev').textContent = peso(list.reduce((s, [, o]) => s + (o.status === "Delivered" ? num(o.totalAmount) : 0), 0));
+    const pending = list.filter(([, o]) => (o.status || "Pending") === "Pending").length;
+    document.querySelectorAll('.tab-btn')[1].textContent = pending ? `ORDERS (${pending})` : "ORDERS";
+  });
 
-            <button type="button" class="btn-main" onclick="savePromo()">ACTIVATE CAMPAIGN</button>
-            <button type="button" onclick="disablePromo()" style="background:#1a1a1a; border:1px solid #444; color:#ccc; padding:12px; border-radius:8px; width:100%; font-weight:bold; cursor:pointer; margin-top:8px;">TURN OFF PROMO</button>
-        </div>
-    </div>
-
-    <div id="affiliates-tab" class="tab-content" style="display: none;">
-        <div class="card">
-            <h3>Affiliate Code & Commission Manager</h3>
-            <form id="aff-form" onsubmit="event.preventDefault()">
-                <label style="font-size: 0.7rem; color: #888;">Affiliate Code (Uppercase):</label>
-                <input type="text" id="aff-code" placeholder="e.g. MARIA10" style="text-transform:uppercase;">
-
-                <div style="display:flex; gap:10px;">
-                    <div style="flex:1;">
-                        <label style="font-size: 0.7rem; color: #888;">Add Bottles Sold:</label>
-                        <input type="number" id="aff-add-bottles" min="0" value="0" placeholder="0">
-                    </div>
-                    <div style="flex:1;">
-                        <label style="font-size: 0.7rem; color: #888;">Add Commission Earned (₱):</label>
-                        <input type="number" id="aff-add-earned" min="0" step="0.01" value="0" placeholder="0">
-                    </div>
-                </div>
-
-                <div style="display:flex; gap:10px;">
-                    <div style="flex:1;">
-                        <label style="font-size: 0.7rem; color: #888;">Record Payout Paid (₱):</label>
-                        <input type="number" id="aff-add-paid" min="0" step="0.01" value="0" placeholder="0">
-                    </div>
-                    <div style="flex:1;">
-                        <label style="font-size: 0.7rem; color: #888;">Affiliate Tier:</label>
-                        <select id="aff-tier">
-                            <option value="Starter">Starter</option>
-                            <option value="Rising">Rising</option>
-                            <option value="Pro">Pro</option>
-                        </select>
-                    </div>
-                </div>
-
-                <button type="button" class="btn-main" onclick="saveAffiliateStats()">SAVE AFFILIATE STATS</button>
-            </form>
-        </div>
-
-        <div class="card">
-            <h3>Affiliate Performance & Payouts</h3>
-            <div class="table-container">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Code</th>
-                            <th>Tier</th>
-                            <th>Bottles Sold</th>
-                            <th>Earned</th>
-                            <th>Paid</th>
-                            <th>Balance Due</th>
-                            <th>Quick Action</th>
-                        </tr>
-                    </thead>
-                    <tbody id="affiliate-stats-list"></tbody>
-                </table>
-            </div>
-        </div>
-    </div>
+  onSnapshot(collection(db, "affiliate_stats"), snap => {
+    affiliates = {};
+    snap.forEach(d => affiliates[d.id] = d.data());
+    fill('affiliate-stats-list', Object.entries(affiliates).map(([id, s]) => `<tr><td><b>${esc(id)}</b></td><td>${esc(s.tier || "Starter")}</td><td>${num(s.bottlesSold)}</td><td>${peso(s.commissionEarned)}</td><td>${peso(s.commissionPaid)}</td><td class="low">${peso(Math.max(0, num(s.commissionEarned) - num(s.commissionPaid)))}</td><td><div class="action-cell">${btn('bottle', id, '+1 Bottle')}${btn('pay', id, 'Pay')}</div></td></tr>`).join(''));
+  });
+}
+$('admin-pass').addEventListener('keydown', e => { if (e.key === 'Enter') window.handleLogin(); });
+</script>
 </body>
 </html>
