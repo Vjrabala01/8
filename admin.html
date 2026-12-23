@@ -82,7 +82,7 @@ small{color:var(--mute)}
       <form id="p-form" onsubmit="event.preventDefault()">
         <input type="text" id="p-name" placeholder="Name (e.g. Dior Sauvage)">
         <div style="display:flex;gap:10px">
-          <input type="number" id="p-price" min="0" placeholder="Price">
+          <input type="number" id="p-price" value="249" readonly aria-label="Price">
           <input type="number" id="p-qty" min="0" placeholder="Qty">
         </div>
         <div class="upload-row">
@@ -296,15 +296,19 @@ document.addEventListener('click', e => {
   if (b) actions[b.dataset.a](b.dataset.id, num(b.dataset.d));
 });
 document.addEventListener('change', e => {
-  const id = e.target.dataset.order;
+  const id = e.target.dataset.order || e.target.dataset.pay;
   if (!id) return;
-  const data = { status: e.target.value };
+  const data = e.target.dataset.pay ? { payment: e.target.value } : { status: e.target.value };
   if (data.status === "Shipped") {
     const track = prompt("J&T tracking number:"), eta = prompt("Estimated arrival:");
     if (track) data.tracking = track.trim();
     if (eta) data.estimatedArrival = eta.trim();
   }
-  run(() => updateDoc(doc(db, "orders", id), data), "Order updated.");
+  run(async () => {
+    await updateDoc(doc(db, "orders", id), data);
+    const { status, payment } = data;
+    await updateDoc(doc(db, "affiliate_orders", id), status ? { status } : { payment }).catch(e => { if (e.code !== "not-found") throw e; });
+  }, "Order updated.");
 });
 
 /* ===== 7. Search boxes ===== */
@@ -348,12 +352,15 @@ function load() {
       return `<tr><td>#${esc(id.slice(-5).toUpperCase())}<br><small>${o.date ? esc(new Date(o.date).toLocaleDateString()) : ''}</small></td>
         <td><b>${esc(o.customerName || "Customer")}</b><br><small>${esc(o.phoneNumber || o.phone || o.contact)}<br>${esc(o.address)}</small></td>
         <td>${(Array.isArray(o.items) ? o.items : []).map(i => esc(i.name)).join('<br>')}</td>
-        <td>${esc(code || "DIRECT")}${code && code !== "DIRECT" ? '<br>' + btn('credit', id, '+ Credit') : ''}</td>
+        <td>${esc(code || "DIRECT")}${code && code !== "DIRECT" ? '<br>' + (o.payment ? '' : btn('credit', id, '+ Credit')) : ''}</td>
         <td>${peso(o.totalAmount)}</td>
         <td><span class="pill ${esc(status.toLowerCase())}">${esc(status)}</span></td>
-        <td><select data-order="${esc(id)}">${["Pending", "Packing", "Shipped", "Delivered"].map(s => `<option ${s === status ? 'selected' : ''}>${s}</option>`).join('')}</select></td></tr>`;
+        <td><select data-order="${esc(id)}">${["Pending", "Packing", "Shipped", "Delivered", "Cancelled"].map(s => `<option ${s === status ? 'selected' : ''}>${s}</option>`).join('')}</select><br><select data-pay="${esc(id)}">${["Unpaid", "Paid", "Refunded", "Failed"].map(s => `<option ${s === (o.payment || "Unpaid") ? 'selected' : ''}>${s}</option>`).join('')}</select></td></tr>`;
     }).join(''));
-    $('total-rev').textContent = peso(list.reduce((s, [, o]) => s + (o.status === "Delivered" ? num(o.totalAmount) : 0), 0));
+    const done = list.map(x => x[1]).filter(o => o.status === "Delivered" && (o.payment || "Paid") === "Paid");
+    // Internal only: supplier 130 + packaging and buffer 30 = 160 per bottle
+    const profit = done.reduce((s, o) => s + (o.items || []).reduce((t, i) => t + num(i.price) - 160, 0) - (o.payment && o.affiliateCode ? 25 : 0), 0);
+    $('total-rev').innerHTML = `${peso(done.reduce((s, o) => s + num(o.totalAmount), 0))}<br><small>Est. profit ${peso(profit)}</small>`;
     const pending = list.filter(([, o]) => (o.status || "Pending") === "Pending").length;
     document.querySelectorAll('.tab-btn')[1].textContent = pending ? `ORDERS (${pending})` : "ORDERS";
   });
