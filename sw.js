@@ -1,40 +1,31 @@
-// sw.js - NYXEN Service Worker
-const CACHE_NAME = "nyxen-shell-v1";
-const SHELL_ASSETS = [
-  "/8/",
-  "/8/index.html",
-  "/8/manifest.json",
-  "/8/icon.png"
-];
+// NYXEN service worker: caches static files only. Orders, clicks and commissions are never cached.
+const CACHE = "nyxen-static-v2";
+const FILES = ["/8/", "/8/index.html", "/8/affiliate.html", "/8/admin.html",
+  "/8/manifest.json", "/8/affiliate-manifest.json", "/8/admin-manifest.json", "/8/icon.png"];
 
-self.addEventListener("install", (e) => {
-  e.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS).catch(() => {}))
-  );
+self.addEventListener("install", event => {
+  // Added one by one so a single missing file does not stop the others
+  event.waitUntil(caches.open(CACHE).then(cache => Promise.all(FILES.map(file => cache.add(file).catch(() => {})))));
   self.skipWaiting();
 });
 
-self.addEventListener("activate", (e) => {
-  e.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
-      )
-    ).then(() => self.clients.claim())
-  );
+self.addEventListener("activate", event => {
+  event.waitUntil(caches.keys()
+    .then(keys => Promise.all(keys.filter(key => key.startsWith("nyxen-") && key !== CACHE).map(key => caches.delete(key))))
+    .then(() => self.clients.claim()));
 });
 
-self.addEventListener("fetch", (e) => {
-  if (e.request.method !== "GET") return;
-
-  const url = new URL(e.request.url);
-  const isSameOrigin = url.origin === self.location.origin;
-
-  if (!isSameOrigin) {
-    return;
-  }
-
-  e.respondWith(
-    fetch(e.request).catch(() => caches.match(e.request))
+self.addEventListener("fetch", event => {
+  const url = new URL(event.request.url);
+  // Firebase and other sites are left alone, so live data always comes from the network
+  if (event.request.method !== "GET" || url.origin !== self.location.origin || !FILES.includes(url.pathname)) return;
+  event.respondWith(
+    fetch(event.request).then(response => {
+      if (response.ok) {
+        const copy = response.clone();
+        event.waitUntil(caches.open(CACHE).then(cache => cache.put(url.pathname, copy)));
+      }
+      return response;
+    }).catch(async () => (await caches.match(url.pathname)) || Response.error())
   );
 });
