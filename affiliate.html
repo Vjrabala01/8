@@ -4,7 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NYXEN | Affiliate Portal</title>
-<link rel="manifest" href="/8/affiliate-manifest.json">
+<link rel="manifest" href="/8/affiliatemanifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Affiliate">
 <meta name="theme-color" content="#45224a">
 <link rel="apple-touch-icon" href="/8/icon.png">
@@ -176,7 +178,7 @@ let saved="";try{saved=localStorage.getItem("nyxen_my_code")||"";}catch(e){}
 if(DEMO||saved){$("code").value=saved;load();}
 </script>
 <dialog id="ios-help" style="border:0;border-radius:14px;padding:20px;max-width:320px;color:#1c1520;background:#fff">
-  <p id="ios-text" style="color:#1c1520"></p><form method="dialog"><button style="background:#45224a;color:#fff;width:100%;min-height:42px;border:0;border-radius:9px">GOT IT</button></form>
+  <p id="ios-text" style="color:#1c1520;line-height:1.5;margin:0 0 12px"></p><form method="dialog"><button style="background:#45224a;color:#fff;width:100%;min-height:42px;border:0;border-radius:9px">GOT IT</button></form>
 </dialog>
 <script>
 (function(){
