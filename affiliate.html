@@ -33,6 +33,13 @@ button.alt{background:#fff;color:var(--plum)}button:disabled{opacity:.6}
 dialog{max-width:340px;width:90%}dialog::backdrop{background:rgba(0,0,0,.5)}
 #toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;background:var(--ink);color:#fff;padding:10px 18px;border-radius:9px;font-size:.8rem}
 #toast:empty{display:none}
+.avail-msg{font-size:.78rem;font-weight:700;margin:-2px 0 8px}
+.avail-msg.ok{color:#15803d}
+.avail-msg.taken{color:#b91c1c}
+.avail-msg.warn{color:#b7791f}
+.code-row{display:flex;gap:8px;align-items:flex-start}
+.code-row input{flex:1}
+.code-row button{width:auto;min-width:92px;margin-top:0;min-height:46px}
 </style>
 <link rel="icon" type="image/svg+xml" href="/8/icon.svg">
 </head>
@@ -67,7 +74,11 @@ dialog{max-width:340px;width:90%}dialog::backdrop{background:rgba(0,0,0,.5)}
     <form id="reg">
       <input id="name" placeholder="Full name" autocomplete="name">
       <input id="contact" placeholder="Mobile number or Messenger">
-      <input id="new" placeholder="Preferred code (3 to 20 characters)">
+      <div class="code-row">
+        <input id="new" placeholder="Preferred code (3 to 20 characters)">
+        <button type="button" id="check-code" class="alt">CHECK</button>
+      </div>
+      <div id="avail-msg" class="avail-msg" aria-live="polite"></div>
       <button id="regbtn">REGISTER MY CODE</button>
     </form>
   </section>
@@ -84,7 +95,7 @@ const $=id=>document.getElementById(id);
 const clean=v=>String(v||"").trim().toUpperCase().replace(/[^A-Z0-9_-]/g,"").slice(0,20);
 const num=v=>Number(v)||0, peso=v=>"₱"+num(v).toLocaleString();
 const esc=v=>String(v??"").replace(/[&<>"]/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m]));
-let timer, link="", stops=[], data={};
+let timer, link="", stops=[], data={}, checkTimer=null;
 function toast(message){clearTimeout(timer);$("toast").textContent=message;timer=setTimeout(()=>$("toast").textContent="",3500);}
 function busy(button,on){button.disabled=on;button.dataset.label??=button.textContent;button.textContent=on?"PLEASE WAIT...":button.dataset.label;}
 
@@ -147,6 +158,59 @@ async function load(){
   busy($("view"),false);
 }
 
+function setAvail(cls,text){
+  const el=$("avail-msg");
+  el.className=cls?`avail-msg ${cls}`:"avail-msg";
+  el.textContent=text||"";
+}
+
+async function checkAvailability(raw){
+  const code=clean(raw);
+  $("new").value=code;
+  if(!code){setAvail("","");return "empty";}
+  if(code.length<3||["DIRECT","DEMO","ADMIN","NYXEN"].includes(code)){
+    setAvail("taken","Code must be 3–20 characters and cannot be reserved.");
+    return "invalid";
+  }
+  if(DEMO){
+    const taken=code==="TAKEN"||code==="MARIA10";
+    setAvail(taken?"taken":"ok",taken?`${code} is already taken.`:`${code} is available.`);
+    return taken?"taken":"available";
+  }
+  setAvail("warn",`Checking ${code}...`);
+  try{
+    await connect();
+    const results=await Promise.allSettled([
+      fs.getDoc(fs.doc(db,"affiliate_stats",code)),
+      fs.getDoc(fs.doc(db,"affiliate_clicks",code)),
+      fs.getDoc(fs.doc(db,"affiliates",code))
+    ]);
+    const exists=results.some(r=>r.status==="fulfilled"&&r.value.exists());
+    const onlyPermDenied=results.every(r=>r.status==="fulfilled"||(r.reason&&r.reason.code==="permission-denied"));
+    if(exists){
+      setAvail("taken",`${code} is already taken. Try another code.`);
+      return "taken";
+    }
+    if(!onlyPermDenied){
+      setAvail("warn","Could not verify availability right now.");
+      return "error";
+    }
+    setAvail("ok",`${code} is available.`);
+    return "available";
+  }catch(e){
+    setAvail("warn","Could not verify availability right now.");
+    return "error";
+  }
+}
+
+$("new").addEventListener("input",()=>{
+  clearTimeout(checkTimer);
+  const code=clean($("new").value);
+  $("new").value=code;
+  checkTimer=setTimeout(()=>checkAvailability(code),450);
+});
+$("check-code").onclick=()=>checkAvailability($("new").value);
+
 const confirmCode=code=>new Promise(resolve=>{
   const m=$("modal");m.returnValue="no";
   $("mtext").textContent=`Register ${code} as your referral code? You cannot change it here later.`;
@@ -156,19 +220,33 @@ $("reg").onsubmit=async event=>{
   event.preventDefault();
   const name=$("name").value.trim(), contact=$("contact").value.trim(), code=clean($("new").value);
   $("new").value=code;
-  if(!name||!contact||code.length<3||["DIRECT","DEMO"].includes(code))return toast("Enter your name, contact, and a code of at least 3 characters.");
+  if(!name||!contact||code.length<3||["DIRECT","DEMO","ADMIN","NYXEN"].includes(code))return toast("Enter your name, contact, and a code of at least 3 characters.");
+  busy($("regbtn"),true);
+  const status=await checkAvailability(code);
+  busy($("regbtn"),false);
+  if(status==="taken"||status==="invalid")return toast("That code is not available.");
   if(!await confirmCode(code))return;
   if(DEMO)return toast("Demo mode: nothing was saved.");
   busy($("regbtn"),true);
   try{
     await connect();
-    const taken=async path=>{try{return (await fs.getDoc(fs.doc(db,path,code))).exists();}catch(e){if(e.code==="permission-denied")return false;throw e;}};
-    if(await taken("affiliates")||await taken("affiliate_stats"))toast("That code is taken. Please try another.");
-    else{
-      await fs.setDoc(fs.doc(db,"affiliates",code),{name,contact,code,status:"Active",createdAt:Date.now()});
-      $("reg").reset();$("code").value=code;await load();toast("Registration complete. Your link is ready.");
+    const ref=fs.doc(db,"affiliates",code);
+    const existing=await fs.getDoc(ref).catch(()=>null);
+    if(existing&&existing.exists()){
+      setAvail("taken","That code is taken. Please try another.");
+      busy($("regbtn"),false);
+      return toast("That code is taken. Please try another.");
     }
-  }catch(e){toast(e.code==="permission-denied"?"That code may already be taken.":"Registration failed. Please try again.");}
+    await fs.setDoc(ref,{name,contact,code,status:"Active",createdAt:Date.now()});
+    $("reg").reset();setAvail("","");$("code").value=code;await load();toast("Registration complete. Your link is ready.");
+  }catch(e){
+    if(e.code==="permission-denied"){
+      setAvail("taken","That code may already be taken.");
+      toast("That code may already be taken.");
+    }else{
+      toast("Registration failed. Please try again.");
+    }
+  }
   busy($("regbtn"),false);
 };
 $("view").onclick=load;
