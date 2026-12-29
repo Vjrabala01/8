@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>NYXEN | Store Admin</title>
-  <link rel="manifest" href="/8/admin-manifest.json">
+  <link rel="manifest" href="/8/adminmanifest.json">
   <meta name="theme-color" content="#0b090d">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -314,7 +314,6 @@ document.addEventListener('change', e => {
     if (track) data.tracking = track.trim();
     if (eta) data.estimatedArrival = eta.trim();
   }
-  // If marked Delivered while still Unpaid, ask to also mark Paid so the affiliate dashboard immediately shows Completed
   if (data.status === "Delivered" && (o.payment || "Unpaid") !== "Paid") {
     if (confirm("Mark payment as PAID as well so the affiliate commission becomes Completed immediately?")) {
       data.payment = "Paid";
@@ -384,7 +383,6 @@ function load() {
         <td><select data-order="${esc(id)}">${["Pending", "Packing", "Shipped", "Delivered", "Cancelled"].map(s => `<option ${s === status ? 'selected' : ''}>${s}</option>`).join('')}</select><br><select data-pay="${esc(id)}">${["Unpaid", "Paid", "Refunded", "Failed"].map(s => `<option ${s === (o.payment || "Unpaid") ? 'selected' : ''}>${s}</option>`).join('')}</select></td></tr>`;
     }).join(''));
     const done = list.map(x => x[1]).filter(o => o.status === "Delivered" && (o.payment || "Paid") === "Paid");
-    // Internal only: supplier 130 + packaging and buffer 30 = 160 per bottle
     const profit = done.reduce((s, o) => s + (o.items || []).reduce((t, i) => t + num(i.price) - 160, 0) - (o.payment && o.affiliateCode ? 25 : 0), 0);
     $('total-rev').innerHTML = `${peso(done.reduce((s, o) => s + num(o.totalAmount), 0))}<br><small>Est. profit ${peso(profit)}</small>`;
     const pending = list.filter(([, o]) => (o.status || "Pending") === "Pending").length;
