@@ -205,7 +205,7 @@ const cleanCode = v => String(v || '').trim().toUpperCase().replace(/[^A-Z0-9_-]
 const run = async (task, done) => { try { await task(); if (done) alert(done); return true; } catch (e) { alert("Failed: " + e.message); return false; } };
 const btn = (a, id, label, extra = '') => `<button type="button" data-a="${a}" data-id="${esc(id)}" ${extra}>${label}</button>`;
 const COMMISSION = 25;
-let inventory = {}, orders = {}, affiliates = {}, started = false;
+let inventory = {}, orders = {}, affiliates = {}, registeredAffiliates = {}, started = false;
 
 /* ===== 3. Login and tabs ===== */
 onAuthStateChanged(auth, user => {
@@ -389,10 +389,52 @@ function load() {
     document.querySelectorAll('.tab-btn')[1].textContent = pending ? `ORDERS (${pending})` : "ORDERS";
   });
 
+  function renderAffiliates() {
+    const keys = [...new Set([
+      ...Object.keys(registeredAffiliates),
+      ...Object.keys(affiliates)
+    ])].sort();
+    fill('affiliate-stats-list', keys.map(id => {
+      const reg = registeredAffiliates[id] || {};
+      const s = affiliates[id] || {};
+      const earned = num(s.commissionEarned);
+      const paid = num(s.commissionPaid);
+      const contactLine = [reg.name, reg.contact].filter(Boolean).join(' · ');
+      return `<tr>
+        <td><b>${esc(id)}</b>${contactLine ? `<br><small>${esc(contactLine)}</small>` : ''}</td>
+        <td>${esc(s.tier || reg.status || "Starter")}</td>
+        <td>${num(s.bottlesSold)}</td>
+        <td>${peso(earned)}</td>
+        <td>${peso(paid)}</td>
+        <td class="low">${peso(Math.max(0, earned - paid))}</td>
+        <td><div class="action-cell">${btn('bottle', id, '+1 Bottle')}${btn('pay', id, 'Pay')}</div></td>
+      </tr>`;
+    }).join(''));
+  }
+
+  onSnapshot(collection(db, "affiliates"), snap => {
+    registeredAffiliates = {};
+    snap.forEach(d => {
+      const reg = d.data() || {};
+      const code = cleanCode(reg.code || d.id);
+      if (code) registeredAffiliates[code] = reg;
+    });
+    renderAffiliates();
+  }, err => {
+    console.warn("affiliates listener:", err.message);
+    renderAffiliates();
+  });
+
   onSnapshot(collection(db, "affiliate_stats"), snap => {
     affiliates = {};
-    snap.forEach(d => affiliates[d.id] = d.data());
-    fill('affiliate-stats-list', Object.entries(affiliates).map(([id, s]) => `<tr><td><b>${esc(id)}</b></td><td>${esc(s.tier || "Starter")}</td><td>${num(s.bottlesSold)}</td><td>${peso(s.commissionEarned)}</td><td>${peso(s.commissionPaid)}</td><td class="low">${peso(Math.max(0, num(s.commissionEarned) - num(s.commissionPaid)))}</td><td><div class="action-cell">${btn('bottle', id, '+1 Bottle')}${btn('pay', id, 'Pay')}</div></td></tr>`).join(''));
+    snap.forEach(d => {
+      const code = cleanCode(d.id);
+      if (code) affiliates[code] = d.data() || {};
+    });
+    renderAffiliates();
+  }, err => {
+    console.error("affiliate_stats listener:", err.message);
+    fill('affiliate-stats-list', `<tr><td colspan="7">Could not load affiliate stats: ${esc(err.message)}</td></tr>`);
   });
 }
 $('admin-pass').addEventListener('keydown', e => { if (e.key === 'Enter') window.handleLogin(); });
