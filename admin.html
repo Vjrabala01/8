@@ -6,6 +6,8 @@
   <title>NYXEN | Store Admin</title>
   <link rel="manifest" href="/8/admin-manifest.json">
   <meta name="theme-color" content="#0b090d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Admin">
   <link rel="apple-touch-icon" href="/8/icon.png">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -37,7 +39,7 @@ th,td{text-align:left;padding:10px;border-bottom:1px solid var(--line)}
 small{color:var(--mute)}
 .low{color:#ffb84d;font-weight:700}
 .pill{padding:3px 8px;border-radius:99px;font-size:.68rem;font-weight:700;background:#9a5b14}
-.pill.packing{background:#24699a}.pill.shipped{background:#7b4392}.pill.delivered{background:#1e7d48}
+.pill.packing{background:#24699a}.pill.shipped{background:#7b4392}.pill.delivered{background:#1e7d48}.pill.cancelled{background:#8b1e24}
 #best-sellers-list{max-height:340px;overflow-y:auto}
 .bestseller-row{padding:8px;border-bottom:1px solid var(--line);font-size:.8rem}
 .bestseller-row span:first-child{flex:1}
@@ -202,6 +204,7 @@ const peso = v => `₱${num(v).toLocaleString()}`;
 const cleanCode = v => String(v || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
 const run = async (task, done) => { try { await task(); if (done) alert(done); return true; } catch (e) { alert("Failed: " + e.message); return false; } };
 const btn = (a, id, label, extra = '') => `<button type="button" data-a="${a}" data-id="${esc(id)}" ${extra}>${label}</button>`;
+const COMMISSION = 25;
 let inventory = {}, orders = {}, affiliates = {}, started = false;
 
 /* ===== 3. Login and tabs ===== */
@@ -213,7 +216,7 @@ window.handleLogin = async () => {
   try { await signInWithEmailAndPassword(auth, $('admin-email').value.trim(), $('admin-pass').value); }
   catch (e) { alert("Invalid email or password."); }
 };
-window.handleLogout = async () => { if (await run(() => signOut(auth))) location.reload(); }; // reload clears data from the screen
+window.handleLogout = async () => { if (await run(() => signOut(auth))) location.reload(); };
 window.showTab = (tab, el) => {
   document.querySelectorAll('.tab-content').forEach(c => c.style.display = c.id === tab ? 'block' : 'none');
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === el));
@@ -304,16 +307,33 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const id = e.target.dataset.order || e.target.dataset.pay;
   if (!id) return;
+  const o = orders[id] || {};
   const data = e.target.dataset.pay ? { payment: e.target.value } : { status: e.target.value };
   if (data.status === "Shipped") {
     const track = prompt("J&T tracking number:"), eta = prompt("Estimated arrival:");
     if (track) data.tracking = track.trim();
     if (eta) data.estimatedArrival = eta.trim();
   }
+  // If marked Delivered while still Unpaid, ask to also mark Paid so the affiliate dashboard immediately shows Completed
+  if (data.status === "Delivered" && (o.payment || "Unpaid") !== "Paid") {
+    if (confirm("Mark payment as PAID as well so the affiliate commission becomes Completed immediately?")) {
+      data.payment = "Paid";
+    }
+  }
   run(async () => {
     await updateDoc(doc(db, "orders", id), data);
-    const { status, payment } = data;
-    await updateDoc(doc(db, "affiliate_orders", id), status ? { status } : { payment }).catch(e => { if (e.code !== "not-found") throw e; });
+    const code = cleanCode(o.affiliateCode);
+    if (code && code !== "DIRECT") {
+      await setDoc(doc(db, "affiliate_orders", id), {
+        code,
+        ref: id.slice(-5).toUpperCase(),
+        bottles: Array.isArray(o.items) ? o.items.length : 1,
+        commission: COMMISSION,
+        status: data.status || o.status || "Pending",
+        payment: data.payment || o.payment || "Unpaid",
+        date: o.date || Date.now()
+      }, { merge: true });
+    }
   }, "Order updated.");
 });
 
