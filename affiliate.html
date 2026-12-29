@@ -37,8 +37,6 @@ dialog{max-width:340px;width:90%}dialog::backdrop{background:rgba(0,0,0,.5)}
 .avail-msg.ok{color:#15803d}
 .avail-msg.taken{color:#b91c1c}
 .avail-msg.warn{color:#b7791f}
-.check-row{display:flex;align-items:center;gap:8px;font-size:.78rem;color:var(--muted);margin:-2px 0 8px;cursor:pointer}
-.check-row input{width:auto;margin:0;accent-color:var(--plum)}
 </style>
 <link rel="icon" type="image/svg+xml" href="/8/icon.svg">
 </head>
@@ -75,7 +73,6 @@ dialog{max-width:340px;width:90%}dialog::backdrop{background:rgba(0,0,0,.5)}
       <input id="contact" placeholder="Mobile number or Messenger">
       <input id="new" placeholder="Preferred code (3 to 20 characters)">
       <div id="avail-msg" class="avail-msg" aria-live="polite"></div>
-      <label class="check-row"><input type="checkbox" id="check-toggle" checked><span>Auto-check code availability</span></label>
       <button id="regbtn">REGISTER MY CODE</button>
     </form>
   </section>
@@ -92,7 +89,7 @@ const $=id=>document.getElementById(id);
 const clean=v=>String(v||"").trim().toUpperCase().replace(/[^A-Z0-9_-]/g,"").slice(0,20);
 const num=v=>Number(v)||0, peso=v=>"₱"+num(v).toLocaleString();
 const esc=v=>String(v??"").replace(/[&<>"]/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m]));
-let timer, link="", stops=[], data={}, checkTimer=null;
+let timer, link="", stops=[], data={}, checkTimer=null, checkSeq=0;
 function toast(message){clearTimeout(timer);$("toast").textContent=message;timer=setTimeout(()=>$("toast").textContent="",3500);}
 function busy(button,on){button.disabled=on;button.dataset.label??=button.textContent;button.textContent=on?"PLEASE WAIT...":button.dataset.label;}
 
@@ -162,19 +159,20 @@ function setAvail(cls,text){
 }
 
 async function checkAvailability(raw){
+  const seq=++checkSeq;
   const code=clean(raw);
   $("new").value=code;
-  if(!code){setAvail("","");return "empty";}
+  if(!code){if(seq===checkSeq)setAvail("","");return "empty";}
   if(code.length<3||["DIRECT","DEMO","ADMIN","NYXEN"].includes(code)){
-    setAvail("taken","Code must be 3–20 characters and cannot be reserved.");
+    if(seq===checkSeq)setAvail("taken","Code must be 3–20 characters and cannot be reserved.");
     return "invalid";
   }
   if(DEMO){
     const taken=code==="TAKEN"||code==="MARIA10";
-    setAvail(taken?"taken":"ok",taken?`${code} is already taken.`:`${code} is available.`);
+    if(seq===checkSeq)setAvail(taken?"taken":"ok",taken?`${code} is already taken.`:`${code} is available.`);
     return taken?"taken":"available";
   }
-  setAvail("warn",`Checking ${code}...`);
+  if(seq===checkSeq)setAvail("warn",`Checking ${code}...`);
   try{
     await connect();
     const results=await Promise.allSettled([
@@ -182,6 +180,7 @@ async function checkAvailability(raw){
       fs.getDoc(fs.doc(db,"affiliate_clicks",code)),
       fs.getDoc(fs.doc(db,"affiliates",code))
     ]);
+    if(seq!==checkSeq)return "stale";
     const exists=results.some(r=>r.status==="fulfilled"&&r.value.exists());
     const onlyPermDenied=results.every(r=>r.status==="fulfilled"||(r.reason&&r.reason.code==="permission-denied"));
     if(exists){
@@ -195,22 +194,17 @@ async function checkAvailability(raw){
     setAvail("ok",`${code} is available.`);
     return "available";
   }catch(e){
-    setAvail("warn","Could not verify availability right now.");
+    if(seq===checkSeq)setAvail("warn","Could not verify availability right now.");
     return "error";
   }
 }
 
-function scheduleCheck(){
+$("new").addEventListener("input",()=>{
   clearTimeout(checkTimer);
   const code=clean($("new").value);
   $("new").value=code;
-  if(!$("check-toggle").checked){setAvail("","");return;}
-  checkTimer=setTimeout(()=>checkAvailability(code),450);
-}
-$("new").addEventListener("input",scheduleCheck);
-$("check-toggle").addEventListener("change",()=>{
-  if($("check-toggle").checked)scheduleCheck();
-  else{clearTimeout(checkTimer);setAvail("","");}
+  if(!code){checkSeq++;setAvail("","");return;}
+  checkTimer=setTimeout(()=>checkAvailability(code),350);
 });
 
 const confirmCode=code=>new Promise(resolve=>{
