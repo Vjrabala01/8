@@ -6,6 +6,9 @@
 <title>NYXEN | 30% Oil-Based Fragrance</title>
 <link rel="manifest" href="/8/manifest.json">
 <meta name="theme-color" content="#45224a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="NYXEN">
 <link rel="icon" type="image/svg+xml" href="/8/icon.svg">
 <link rel="apple-touch-icon" href="/8/icon.png">
 
@@ -50,18 +53,34 @@ window.openModal=id=>{if($(id))$(id).style.display='flex';};
 window.closeModal=id=>{if($(id))$(id).style.display='none';};
 window.notify=m=>{const t=$('toast');if(!t)return;t.innerText=m;t.classList.add('show');clearTimeout(window._tt);window._tt=setTimeout(()=>t.classList.remove('show'),2800);};
 
-/* ===== 4. App install ===== */
+/* ===== 4. App install (Android automatic + iOS step-by-step guide) ===== */
 const isStandalone=()=>window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;
+const isIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent||"")||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
 const showAppBanner=()=>{const b=$('app-download-banner');if(b&&!isStandalone())b.style.display='flex';};
 window.openInDefaultBrowser=()=>{const u=location.href;if(/Android/i.test(navigator.userAgent||"")){location.href=`intent://${u.replace(/^https?:\/\//i,"")}#Intent;scheme=https;package=com.android.chrome;end`;return;}window.open(u,"_blank","noopener,noreferrer");notify("Open via browser menu for full access.");};
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstallPrompt=e;showAppBanner();});
 window.addEventListener('appinstalled',()=>{deferredInstallPrompt=null;if($('app-download-banner'))$('app-download-banner').style.display='none';notify("NYXEN app installed.");});
 window.installWebApp=async()=>{
-  if(!deferredInstallPrompt)return openModal('install-help-overlay');
-  deferredInstallPrompt.prompt();
-  const c=await deferredInstallPrompt.userChoice;
-  notify(c?.outcome==='accepted'?"Installing...":"Canceled.");
-  deferredInstallPrompt=null;
+  if(deferredInstallPrompt){
+    deferredInstallPrompt.prompt();
+    const c=await deferredInstallPrompt.userChoice;
+    notify(c?.outcome==='accepted'?"Installing...":"Canceled.");
+    deferredInstallPrompt=null;
+    return;
+  }
+  const body=$('install-help-body');
+  if(body){
+    body.innerHTML=isIOS()
+      ?`<p style="font-size:.82rem;color:#1c1520;line-height:1.5;margin:0 0 10px">To install <b>NYXEN</b> on your iPhone or iPad:</p>
+        <ol style="font-size:.8rem;color:#4a4150;line-height:1.7;padding-left:18px;margin:0 0 12px">
+          <li>Open this page in <b>Safari</b>.</li>
+          <li>Tap the <b>Share</b> button (square with an upward arrow).</li>
+          <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
+          <li>Tap <b>Add</b> in the top-right corner.</li>
+        </ol>`
+      :`<p style="font-size:.82rem;color:#666;line-height:1.5;margin:0 0 12px">Open your browser menu and tap <b>Install app</b> or <b>Add to Home Screen</b>. If it is already installed, open it from your home screen.</p>`;
+  }
+  openModal('install-help-overlay');
 };
 
 /* ===== 5. Saved data ===== */
@@ -583,7 +602,10 @@ input{width:100%;margin-bottom:8px}
 <div id="install-help-overlay" class="overlay">
   <div class="modal">
     <div class="modal-head"><b>INSTALL NYXEN</b><button type="button" class="link-action" onclick="closeModal('install-help-overlay')">CLOSE</button></div>
-    <p style="font-size:.8rem;color:#666">Use your browser menu and tap <b>Add to Home Screen</b>.</p>
+    <div id="install-help-body">
+      <p style="font-size:.8rem;color:#666">Use your browser menu and tap <b>Add to Home Screen</b>.</p>
+    </div>
+    <button type="button" class="checkout-btn" onclick="closeModal('install-help-overlay')">GOT IT</button>
   </div>
 </div>
 
