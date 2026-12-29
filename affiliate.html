@@ -37,9 +37,8 @@ dialog{max-width:340px;width:90%}dialog::backdrop{background:rgba(0,0,0,.5)}
 .avail-msg.ok{color:#15803d}
 .avail-msg.taken{color:#b91c1c}
 .avail-msg.warn{color:#b7791f}
-.code-row{display:flex;gap:8px;align-items:flex-start}
-.code-row input{flex:1}
-.code-row button{width:auto;min-width:92px;margin-top:0;min-height:46px}
+.check-row{display:flex;align-items:center;gap:8px;font-size:.78rem;color:var(--muted);margin:-2px 0 8px;cursor:pointer}
+.check-row input{width:auto;margin:0;accent-color:var(--plum)}
 </style>
 <link rel="icon" type="image/svg+xml" href="/8/icon.svg">
 </head>
@@ -74,11 +73,9 @@ dialog{max-width:340px;width:90%}dialog::backdrop{background:rgba(0,0,0,.5)}
     <form id="reg">
       <input id="name" placeholder="Full name" autocomplete="name">
       <input id="contact" placeholder="Mobile number or Messenger">
-      <div class="code-row">
-        <input id="new" placeholder="Preferred code (3 to 20 characters)">
-        <button type="button" id="check-code" class="alt">CHECK</button>
-      </div>
+      <input id="new" placeholder="Preferred code (3 to 20 characters)">
       <div id="avail-msg" class="avail-msg" aria-live="polite"></div>
+      <label class="check-row"><input type="checkbox" id="check-toggle" checked><span>Auto-check code availability</span></label>
       <button id="regbtn">REGISTER MY CODE</button>
     </form>
   </section>
@@ -203,13 +200,18 @@ async function checkAvailability(raw){
   }
 }
 
-$("new").addEventListener("input",()=>{
+function scheduleCheck(){
   clearTimeout(checkTimer);
   const code=clean($("new").value);
   $("new").value=code;
+  if(!$("check-toggle").checked){setAvail("","");return;}
   checkTimer=setTimeout(()=>checkAvailability(code),450);
+}
+$("new").addEventListener("input",scheduleCheck);
+$("check-toggle").addEventListener("change",()=>{
+  if($("check-toggle").checked)scheduleCheck();
+  else{clearTimeout(checkTimer);setAvail("","");}
 });
-$("check-code").onclick=()=>checkAvailability($("new").value);
 
 const confirmCode=code=>new Promise(resolve=>{
   const m=$("modal");m.returnValue="no";
